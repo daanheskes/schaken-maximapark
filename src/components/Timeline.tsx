@@ -1,0 +1,420 @@
+import { Card, CardContent, CardHeader } from '@ui/card'
+import { Button } from '@ui/button'
+import { Badge } from '@ui/badge'
+import { UserIcon, CalendarIcon } from 'lucide-react'
+import React, { useState, useEffect, useCallback } from 'react'
+import { supabase } from '@/lib/supabase'
+
+export interface RatingOption {
+  id: string
+  name: string
+}
+
+export interface Participant {
+  id: string
+  name: string
+  isRegistered: boolean
+  rating?: string
+  org?: string
+  hasPieces: boolean
+}
+
+export interface EventItem {
+  id: string
+  date: Date
+  time: string
+  note?: string
+  participants: Participant[]
+}
+
+export interface SundaySlot {
+  date: Date
+  dayName: string
+}
+
+export interface TimelineProps {
+  isAuthenticated: boolean
+  userId: string | null
+  profile: { nickname: string; rating: 'Beginner' | 'Gevorderd' | 'Expert' } | null
+  onRequireAuth: () => void
+  onOpenAccount: () => void
+}
+
+const getNextSundays = (count: number): SundaySlot[] => {
+  const result: SundaySlot[] = []
+  const today = new Date()
+
+  const nextSunday = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  const dayOfWeek = nextSunday.getDay()
+  if (dayOfWeek !== 0) {
+    nextSunday.setDate(nextSunday.getDate() + (7 - dayOfWeek))
+  }
+
+  for (let i = 0; i < count; i++) {
+    const current = new Date(nextSunday)
+    current.setDate(nextSunday.getDate() + i * 7)
+
+    result.push({
+      date: current,
+      dayName: current.toLocaleDateString('nl-NL', {
+        day: 'numeric',
+        month: 'short',
+      }),
+    })
+  }
+
+  return result
+}
+
+const getIsoWeek = (date: Date): number => {
+  const utcDate = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
+  const dayNumber = utcDate.getUTCDay() || 7
+  utcDate.setUTCDate(utcDate.getUTCDate() + 4 - dayNumber)
+  const yearStart = new Date(Date.UTC(utcDate.getUTCFullYear(), 0, 1))
+  return Math.ceil((((utcDate.getTime() - yearStart.getTime()) / 86400000) + 1) / 7)
+}
+
+const getWeekLabel = (date: Date): string => {
+  const monday = new Date(date)
+  const day = monday.getDay()
+  monday.setDate(monday.getDate() - (day === 0 ? 6 : day - 1))
+  const sunday = new Date(monday)
+  sunday.setDate(monday.getDate() + 6)
+
+  return `${monday.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })}–${sunday.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })}`
+}
+
+type PlayerRating = 'Beginner' | 'Gevorderd' | 'Expert'
+
+const normalizeRating = (rating?: string): PlayerRating => {
+  const normalized = rating?.trim().toLowerCase()
+  if (normalized === 'beginner') return 'Beginner'
+  if (normalized === 'gevorderd' || normalized === 'gevorderde') return 'Gevorderd'
+  if (normalized === 'expert') return 'Expert'
+  return 'Beginner'
+}
+
+const ratingChipClasses: Record<PlayerRating, string> = {
+  Beginner: 'border-green-500/50 bg-green-950/60 text-green-300',
+  Gevorderd: 'border-orange-500/50 bg-orange-950/60 text-orange-300',
+  Expert: 'border-red-500/50 bg-red-950/60 text-red-300',
+}
+
+const ratingDotClasses: Record<PlayerRating, string> = {
+  Beginner: 'bg-green-500',
+  Gevorderd: 'bg-orange-500',
+  Expert: 'bg-red-500',
+}
+
+export default function Timeline({ isAuthenticated, userId, profile, onRequireAuth, onOpenAccount }: TimelineProps): React.JSX.Element {
+  const [events, setEvents] = useState<EventItem[]>([])
+  const [openParticipantDetails, setOpenParticipantDetails] = useState<Set<string>>(new Set())
+
+  const toggleParticipantDetails = (eventId: string): void => {
+    setOpenParticipantDetails((previous) => {
+      const next = new Set(previous)
+      if (next.has(eventId)) next.delete(eventId)
+      else next.add(eventId)
+      return next
+    })
+  }
+
+  useEffect(() => {
+    if (openParticipantDetails.size === 0) return
+
+    const closeParticipantDetailsOnOutsideClick = (event: PointerEvent): void => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      if (target.closest('[data-participant-details]')) return
+
+      setOpenParticipantDetails(new Set())
+    }
+
+    document.addEventListener('pointerdown', closeParticipantDetailsOnOutsideClick)
+    return () => document.removeEventListener('pointerdown', closeParticipantDetailsOnOutsideClick)
+  }, [openParticipantDetails])
+
+  const initializeEvents = useCallback(async (): Promise<void> => {
+    const upcoming = getNextSundays(4)
+    const initialEvents: EventItem[] = upcoming.map(({ date }) => ({
+      id: `event-${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`,
+      date,
+      time: '11:00',
+      note: '',
+      participants: [],
+    }))
+
+    if (supabase) {
+      const eventIds = initialEvents.map((event) => event.id)
+      const { data: registrations } = await supabase
+        .from('registrations')
+        .select('event_id,user_id,has_pieces')
+        .in('event_id', eventIds)
+
+      if (registrations && registrations.length > 0) {
+        const userIds = [...new Set(registrations.map((registration) => registration.user_id))]
+        const { data: profiles } = await supabase
+          .from('profiles')
+          .select('id,nickname,rating')
+          .in('id', userIds)
+        const profileByUser = new Map(profiles?.map((item) => [item.id, item]) ?? [])
+
+        initialEvents.forEach((event) => {
+          event.participants = registrations
+            .filter((registration) => registration.event_id === event.id)
+            .map((registration) => {
+              const participantProfile = profileByUser.get(registration.user_id)
+              return {
+                id: registration.user_id,
+                name: participantProfile?.nickname ?? 'Speler',
+                isRegistered: true,
+                rating: participantProfile?.rating,
+                hasPieces: registration.has_pieces,
+              }
+            })
+        })
+      }
+    }
+
+    setEvents(initialEvents)
+  }, [])
+
+  useEffect(() => {
+    void initializeEvents()
+  }, [initializeEvents])
+
+  const toggleRegistration = async (eventId: string): Promise<void> => {
+    if (!isAuthenticated || !userId) {
+      onRequireAuth()
+      return
+    }
+    if (!profile) {
+      onOpenAccount()
+      return
+    }
+    if (!supabase) return
+
+    const event = events.find((item) => item.id === eventId)
+    const isRegistered = event?.participants.some((participant) => participant.id === userId)
+    if (isRegistered) {
+      await supabase.from('registrations').delete().eq('event_id', eventId).eq('user_id', userId)
+      setEvents((previous) => previous.map((item) => item.id === eventId
+        ? { ...item, participants: item.participants.filter((participant) => participant.id !== userId) }
+        : item))
+      return
+    }
+
+    await supabase.from('registrations').upsert({ event_id: eventId, user_id: userId, has_pieces: false })
+    setEvents((previous) => previous.map((item) => item.id === eventId
+      ? {
+          ...item,
+          participants: [...item.participants, {
+            id: userId,
+            name: profile.nickname,
+            isRegistered: true,
+            rating: profile.rating,
+            hasPieces: false,
+          }],
+        }
+      : item))
+  }
+
+  const updatePiecesForRegistration = async (eventId: string, hasPieces: boolean): Promise<void> => {
+    if (!isAuthenticated || !userId || !supabase) return
+
+    const { error } = await supabase
+      .from('registrations')
+      .update({ has_pieces: hasPieces })
+      .eq('event_id', eventId)
+      .eq('user_id', userId)
+
+    if (error) return
+
+    setEvents((previous) => previous.map((item) => item.id === eventId
+      ? {
+          ...item,
+          participants: item.participants.map((participant) =>
+            participant.id === userId ? { ...participant, hasPieces } : participant
+          ),
+        }
+      : item))
+  }
+
+  return (
+    <div className="max-w-3xl mx-auto">
+      <div className="flex justify-between items-center mb-6">
+        <h1 className="text-3xl font-bold text-white">Aankomende Speelmomenten</h1>
+      </div>
+
+      <div className="relative pl-10 space-y-4">
+        <div className="absolute bottom-5 left-4 top-5 w-px bg-zinc-700" aria-hidden="true" />
+        {[...events]
+          .sort((a, b) => a.date.getTime() - b.date.getTime())
+          .map((event, index, sortedEvents) => {
+            const week = getIsoWeek(event.date)
+            const previousWeek = index > 0 ? getIsoWeek(sortedEvents[index - 1].date) : null
+            const showWeekMarker = previousWeek !== week
+
+            return (
+              <div key={event.id} className="relative">
+                {showWeekMarker && (
+                  <div className="mb-3 flex items-center gap-3 text-xs font-medium uppercase tracking-wide text-zinc-400">
+                    <span>Week {week}</span>
+                    <span className="h-px flex-1 bg-zinc-800" />
+                    <span className="normal-case tracking-normal">{getWeekLabel(event.date)}</span>
+                  </div>
+                )}
+                <div className="absolute -left-[30px] top-7 h-3 w-3 rounded-full border-2 border-zinc-950 bg-green-600" aria-hidden="true" />
+                <Card className="border-zinc-800 bg-zinc-900 hover:border-zinc-700 transition-colors">
+                  <CardHeader className="pb-3 flex items-start justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      <CalendarIcon className="h-5 w-5 text-zinc-400" />
+                      <div>
+                        <h2 className="text-xl font-semibold text-white">
+                          {event.date.toLocaleDateString('nl-NL', {
+                            weekday: 'short',
+                            day: 'numeric',
+                            month: 'long',
+                          })}{' '}
+                          - {event.time}
+                        </h2>
+                        {event.note && <p className="text-zinc-400 text-sm">{event.note}</p>}
+                      </div>
+                    </div>
+
+                  </CardHeader>
+
+                  <CardContent>
+                    {event.participants.length === 0 ? (
+                      <Badge
+                        variant="outline"
+                        className="mb-3 text-zinc-500 border-zinc-700 bg-transparent px-3 py-1 text-sm"
+                      >
+                        Nog geen aanmeldingen
+                      </Badge>
+                    ) : (() => {
+                      const groups: PlayerRating[] = ['Beginner', 'Gevorderd', 'Expert']
+                      const chessSets = event.participants.filter((participant) => participant.hasPieces).length
+                      const chessCapacity = chessSets * 2
+                      const hasEnoughChessPieces = chessCapacity >= event.participants.length
+                      const missingChessSlots = Math.max(0, event.participants.length - chessCapacity)
+                      const missingChessSets = Math.ceil(missingChessSlots / 2)
+
+                      return (
+                        <div className="group relative mb-3 w-fit" data-participant-details>
+                          <button
+                            type="button"
+                            onClick={() => toggleParticipantDetails(event.id)}
+                            aria-expanded={openParticipantDetails.has(event.id)}
+                            className="flex items-center gap-1 flex-wrap rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600"
+                          >
+                            {groups.map((rating) => {
+                              const participants = event.participants.filter(
+                                (participant) => normalizeRating(participant.rating) === rating
+                              )
+                              if (participants.length === 0) return null
+
+                              return (
+                                <div key={rating} className="flex items-center -space-x-2" aria-label={`${participants.length} ${rating}`}>
+                                  {participants.map((participant) => (
+                                    <UserIcon
+                                      key={participant.id}
+                                      className={`h-5 w-5 rounded-full bg-zinc-900 ${
+                                        rating === 'Beginner'
+                                          ? 'text-green-500'
+                                          : rating === 'Gevorderd'
+                                            ? 'text-orange-500'
+                                            : 'text-red-500'
+                                      }`}
+                                      aria-hidden="true"
+                                    />
+                                  ))}
+                                </div>
+                              )
+                            })}
+                            <div className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
+                              hasEnoughChessPieces
+                                ? 'border-green-700 bg-green-950/50 text-green-300'
+                                : 'border-amber-700 bg-amber-950/50 text-amber-300'
+                            }`}>
+                              {hasEnoughChessPieces
+                                ? 'Schaakstukken genoeg'
+                                : `Te weinig schaakstukken · nog ${missingChessSets} ${missingChessSets === 1 ? 'set' : 'sets'} nodig`}
+                              {' · '}{chessSets} {chessSets === 1 ? 'set' : 'sets'} ({chessCapacity} plaatsen)
+                            </div>
+                          </button>
+
+                          <div className={`absolute left-0 top-full z-30 mt-2 w-max max-w-[min(42rem,calc(100vw-3rem))] rounded-lg border border-zinc-700 bg-zinc-950 p-3 shadow-xl transition-opacity ${
+                            openParticipantDetails.has(event.id)
+                              ? 'visible opacity-100'
+                              : 'invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100'
+                          }`}>
+                            <div className="flex gap-4 flex-wrap">
+                              {groups.map((rating) => {
+                                const participants = event.participants.filter(
+                                  (participant) => normalizeRating(participant.rating) === rating
+                                )
+                                if (participants.length === 0) return null
+
+                                return (
+                                  <div key={rating} className="min-w-32">
+                                    <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase text-zinc-400">
+                                      <span className={`h-2 w-2 rounded-full ${ratingDotClasses[rating]}`} />
+                                      {rating}
+                                    </div>
+                                    <div className="flex gap-2 flex-wrap">
+                                      {participants.map((participant) => (
+                                        <div
+                                          key={participant.id}
+                                          className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm ${ratingChipClasses[rating]}`}
+                                        >
+                                          <UserIcon className="h-3.5 w-3.5" />
+                                          <span>{participant.name}</span>
+                                          {participant.hasPieces && (
+                                            <span className="text-[10px] text-zinc-300" title="Brengt een schaakstukken-set mee">
+                                              ♟ set
+                                            </span>
+                                          )}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })()}
+
+                    <div className="flex flex-wrap items-center gap-4">
+                      <Button
+                        type="button"
+                        onClick={() => void toggleRegistration(event.id)}
+                        className="bg-green-600 hover:bg-green-700 text-white"
+                      >
+                        {event.participants.some((participant) => participant.id === userId)
+                          ? 'Uitschrijven'
+                          : 'Inschrijven'}
+                      </Button>
+                      {event.participants.some((participant) => participant.id === userId) && (
+                        <label className="flex items-center gap-2 text-sm text-zinc-300">
+                          <input
+                            type="checkbox"
+                            checked={event.participants.find((participant) => participant.id === userId)?.hasPieces ?? false}
+                            onChange={(changeEvent) => void updatePiecesForRegistration(event.id, changeEvent.target.checked)}
+                            className="h-4 w-4 rounded border-zinc-700 bg-zinc-950 text-green-600 focus:ring-green-600"
+                          />
+                          Ik neem schaakstukken mee
+                        </label>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            )
+          })}
+      </div>
+    </div>
+  )
+}
