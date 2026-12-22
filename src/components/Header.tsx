@@ -4,13 +4,15 @@ import { useEffect, useRef, useState } from 'react'
 
 interface HeaderProps {
   isAuthenticated: boolean
+  isAdmin: boolean
   onSignIn: () => void
   onSignOut: () => void
   onEditAccount: () => void
   onDeleteAccount: () => void
+  onOpenAdmin: () => void
 }
 
-export default function Header({ isAuthenticated, onSignIn, onSignOut, onEditAccount, onDeleteAccount }: HeaderProps) {
+export default function Header({ isAuthenticated, isAdmin, onSignIn, onSignOut, onEditAccount, onDeleteAccount, onOpenAdmin }: HeaderProps) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
   const accountMenuRef = useRef<HTMLDivElement>(null)
 
@@ -61,6 +63,18 @@ export default function Header({ isAuthenticated, onSignIn, onSignOut, onEditAcc
                 >
                   Naam/rating wijzigen
                 </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="w-full border-t border-zinc-800 px-4 py-3 text-left text-sm hover:bg-zinc-800"
+                    onClick={() => {
+                      setAccountMenuOpen(false)
+                      onOpenAdmin()
+                    }}
+                  >
+                    Beheerpaneel
+                  </button>
+                )}
                 <button
                   type="button"
                   className="w-full border-t border-zinc-800 px-4 py-3 text-left text-sm hover:bg-zinc-800"

@@ -4,6 +4,7 @@ import { Badge } from '@ui/badge'
 import { CalendarIcon } from 'lucide-react'
 import React, { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
+import { getSafeDisplayName } from '@/lib/utils'
 
 export interface RatingOption {
   id: string
@@ -213,7 +214,7 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
               const participantProfile = profileByUser.get(registration.user_id)
               return {
                 id: registration.user_id,
-                name: participantProfile?.nickname ?? 'Speler',
+                name: getSafeDisplayName(participantProfile?.nickname),
                 isRegistered: true,
                 rating: participantProfile?.rating,
                 hasPieces: registration.has_pieces,
@@ -498,9 +499,9 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                       <Button
                         type="button"
                         onClick={() => void toggleRegistration(event.id)}
-                        className={event.participants.some((participant) => participant.id === userId)
+                        className={`font-[700] ${event.participants.some((participant) => participant.id === userId)
                           ? 'bg-red-600 hover:bg-red-700 text-white'
-                          : 'bg-green-600 hover:bg-green-700 text-white'}
+                          : 'bg-green-600 hover:bg-green-700 text-white'}`}
                       >
                         {event.participants.some((participant) => participant.id === userId)
                           ? 'Uitschrijven'

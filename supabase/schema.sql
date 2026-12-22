@@ -2,8 +2,11 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   nickname text not null,
   rating text not null default 'Beginner' check (rating in ('Beginner', 'Gevorderd', 'Expert')),
+  banned boolean not null default false,
   updated_at timestamptz not null default now()
 );
+
+alter table public.profiles add column if not exists banned boolean not null default false;
 
 alter table public.profiles drop column if exists avatar_url;
 
@@ -27,8 +30,55 @@ create policy "Users can insert their own profile"
 drop policy if exists "Users can update their own profile" on public.profiles;
 create policy "Users can update their own profile"
   on public.profiles for update
-  using (auth.uid() = id)
-  with check (auth.uid() = id);
+  using (
+    auth.uid() = id
+    and not exists (select 1 from public.profiles p where p.id = auth.uid() and p.banned)
+  )
+  with check (
+    auth.uid() = id
+    and not exists (select 1 from public.profiles p where p.id = auth.uid() and p.banned)
+  );
+
+create table if not exists public.admin_users (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+
+alter table public.admin_users enable row level security;
+revoke all on table public.admin_users from anon, authenticated;
+
+create table if not exists public.admin_action_audit (
+  id bigint generated always as identity primary key,
+  actor_user_id uuid not null references auth.users(id),
+  target_user_id uuid not null references auth.users(id),
+  action text not null check (action in ('ban', 'unban')),
+  reason text,
+  created_at timestamptz not null default now()
+);
+
+alter table public.admin_action_audit enable row level security;
+revoke all on table public.admin_action_audit from anon, authenticated;
+
+insert into public.admin_users (user_id)
+select id from auth.users where lower(email) = lower('daanheskes96@gmail.com')
+on conflict do nothing;
+
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.admin_users
+    where user_id = auth.uid()
+  );
+$$;
+
+revoke all on function public.is_admin() from public;
+revoke all on function public.is_admin() from anon;
+grant execute on function public.is_admin() to authenticated;
 
 create or replace function public.handle_new_user()
 returns trigger
@@ -116,21 +166,37 @@ create policy "Registrations are readable by everyone"
 
 drop policy if exists "Users can add their own registration" on public.registrations;
 create policy "Users can add their own registration"
-  on public.registrations for insert with check (auth.uid() = user_id);
+  on public.registrations for insert
+  with check (
+    auth.uid() = user_id
+    and not exists (select 1 from public.profiles p where p.id = auth.uid() and p.banned)
+  );
 
 drop policy if exists "Users can update their own registration" on public.registrations;
 create policy "Users can update their own registration"
   on public.registrations for update
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  using (
+    auth.uid() = user_id
+    and not exists (select 1 from public.profiles p where p.id = auth.uid() and p.banned)
+  )
+  with check (
+    auth.uid() = user_id
+    and not exists (select 1 from public.profiles p where p.id = auth.uid() and p.banned)
+  );
 
 drop policy if exists "Users can remove their own registration" on public.registrations;
 create policy "Users can remove their own registration"
-  on public.registrations for delete using (auth.uid() = user_id);
+  on public.registrations for delete
+  using (
+    auth.uid() = user_id
+    and not exists (select 1 from public.profiles p where p.id = auth.uid() and p.banned)
+  );
 
 grant usage on schema public to anon, authenticated;
 grant select on table public.profiles, public.registrations to anon, authenticated;
-grant insert, update on table public.profiles to authenticated;
+grant insert on table public.profiles to authenticated;
+revoke update on table public.profiles from authenticated;
+grant update (nickname, rating, updated_at) on table public.profiles to authenticated;
 grant insert, update, delete on table public.registrations to authenticated;
 
 do $$

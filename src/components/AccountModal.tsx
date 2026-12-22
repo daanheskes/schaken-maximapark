@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@ui/button'
 import { supabase } from '@/lib/supabase'
+import { containsInappropriateName, getSafeDisplayName } from '@/lib/utils'
 
 interface Profile {
   nickname: string
@@ -36,7 +37,7 @@ export default function AccountModal({ open, mode, userId, onClose, onSaved, onD
           return
         }
         if (!data) return
-        setNickname(data.nickname)
+        setNickname(getSafeDisplayName(data.nickname))
         setRating(data.rating as Profile['rating'])
       })
     setDeleteName('')
@@ -46,6 +47,10 @@ export default function AccountModal({ open, mode, userId, onClose, onSaved, onD
 
   const save = async (): Promise<void> => {
     if (!supabase || !userId || !nickname.trim()) return
+    if (containsInappropriateName(nickname)) {
+      setSaveError('Deze naam bevat ongepaste scheld- of seksueel getinte taal.')
+      return
+    }
     setSaving(true)
     setSaveError(null)
     const profile = { nickname: nickname.trim(), rating }
@@ -63,7 +68,7 @@ export default function AccountModal({ open, mode, userId, onClose, onSaved, onD
   }
 
   const deleteAccount = async (): Promise<void> => {
-    if (!supabase || deleteName.trim() !== nickname.trim()) return
+    if (!supabase || deleteName.trim() !== getSafeDisplayName(nickname)) return
     setDeleting(true)
     setDeleteError(null)
     const { error } = await supabase.rpc('delete_own_account')
@@ -109,7 +114,7 @@ export default function AccountModal({ open, mode, userId, onClose, onSaved, onD
                 Je account wordt geanonimiseerd en je huidige aanmeldingen worden verwijderd. Je gebruikers-ID blijft behouden.
               </p>
               <label className="grid gap-1.5 text-sm text-zinc-300">
-                Typ je gebruikersnaam ({nickname || 'laden...'}) ter bevestiging
+                Typ je gebruikersnaam ({getSafeDisplayName(nickname) || 'laden...'}) ter bevestiging
                 <input value={deleteName} onChange={(event) => setDeleteName(event.target.value)} className="h-10 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-white" />
               </label>
               {deleteError && <p role="alert" className="text-sm text-red-300">{deleteError}</p>}
@@ -118,7 +123,7 @@ export default function AccountModal({ open, mode, userId, onClose, onSaved, onD
                 <Button
                   className="bg-red-700 hover:bg-red-600"
                   onClick={() => void deleteAccount()}
-                  disabled={deleting || deleteName.trim() !== nickname.trim() || !nickname.trim()}
+                  disabled={deleting || deleteName.trim() !== getSafeDisplayName(nickname) || !nickname.trim()}
                 >
                   {deleting ? 'Verwijderen...' : 'Account verwijderen'}
                 </Button>

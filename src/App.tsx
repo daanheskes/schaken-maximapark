@@ -1,6 +1,7 @@
 import Header from '@components/Header'
 import Timeline from '@components/Timeline'
 import AccountModal from '@components/AccountModal'
+import AdminModal from '@components/AdminModal'
 import { useEffect, useState } from 'react'
 import { isSupabaseConfigured, supabase } from '@/lib/supabase'
 
@@ -13,6 +14,8 @@ function App() {
   const [userId, setUserId] = useState<string | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [accountMode, setAccountMode] = useState<'edit' | 'delete' | null>(null)
+  const [isAdmin, setIsAdmin] = useState(false)
+  const [adminOpen, setAdminOpen] = useState(false)
 
   useEffect(() => {
     if (!supabase) return
@@ -26,12 +29,14 @@ function App() {
   useEffect(() => {
     if (!supabase || !userId) {
       setProfile(null)
+      setIsAdmin(false)
       return
     }
     void supabase.from('profiles').select('nickname, rating').eq('id', userId).single()
       .then(({ data }) => {
         if (data) setProfile({ nickname: data.nickname, rating: data.rating as Profile['rating'] })
       })
+    void supabase.rpc('is_admin').then(({ data }) => setIsAdmin(data === true))
   }, [userId])
 
   const signOut = async (): Promise<void> => {
@@ -50,10 +55,12 @@ function App() {
     <div className="min-h-screen bg-zinc-950 text-zinc-100 font-sans">
       <Header
         isAuthenticated={Boolean(userId)}
+        isAdmin={isAdmin}
         onSignIn={() => void signInWithGoogle()}
         onSignOut={() => void signOut()}
         onEditAccount={() => setAccountMode('edit')}
         onDeleteAccount={() => setAccountMode('delete')}
+        onOpenAdmin={() => setAdminOpen(true)}
       />
       <main className="container mx-auto px-4 py-8">
         <Timeline
@@ -80,6 +87,7 @@ function App() {
           setAccountMode(null)
         }}
       />
+      <AdminModal open={adminOpen} onClose={() => setAdminOpen(false)} currentUserId={userId} />
     </div>
   )
 }
