@@ -7,13 +7,12 @@ import { isSupabaseConfigured, supabase } from '@/lib/supabase'
 interface Profile {
   nickname: string
   rating: 'Beginner' | 'Gevorderd' | 'Expert'
-  avatar_url?: string | null
 }
 
 function App() {
   const [userId, setUserId] = useState<string | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
-  const [accountOpen, setAccountOpen] = useState(false)
+  const [accountMode, setAccountMode] = useState<'edit' | 'delete' | null>(null)
 
   useEffect(() => {
     if (!supabase) return
@@ -29,9 +28,9 @@ function App() {
       setProfile(null)
       return
     }
-    void supabase.from('profiles').select('nickname, rating, avatar_url').eq('id', userId).single()
+    void supabase.from('profiles').select('nickname, rating').eq('id', userId).single()
       .then(({ data }) => {
-        if (data) setProfile({ nickname: data.nickname, rating: data.rating as Profile['rating'], avatar_url: data.avatar_url })
+        if (data) setProfile({ nickname: data.nickname, rating: data.rating as Profile['rating'] })
       })
   }, [userId])
 
@@ -53,7 +52,8 @@ function App() {
         isAuthenticated={Boolean(userId)}
         onSignIn={() => void signInWithGoogle()}
         onSignOut={() => void signOut()}
-        onOpenAccount={() => setAccountOpen(true)}
+        onEditAccount={() => setAccountMode('edit')}
+        onDeleteAccount={() => setAccountMode('delete')}
       />
       <main className="container mx-auto px-4 py-8">
         <Timeline
@@ -61,7 +61,7 @@ function App() {
           userId={userId}
           profile={profile}
           onRequireAuth={() => void signInWithGoogle()}
-          onOpenAccount={() => setAccountOpen(true)}
+          onOpenAccount={() => setAccountMode('edit')}
         />
       </main>
       {!isSupabaseConfigured && (
@@ -69,7 +69,17 @@ function App() {
           Supabase is niet geconfigureerd.
         </div>
       )}
-      <AccountModal open={accountOpen} userId={userId} onClose={() => setAccountOpen(false)} onSaved={setProfile} />
+      <AccountModal
+        open={accountMode !== null}
+        mode={accountMode ?? 'edit'}
+        userId={userId}
+        onClose={() => setAccountMode(null)}
+        onSaved={setProfile}
+        onDeleted={() => {
+          setProfile(null)
+          setAccountMode(null)
+        }}
+      />
     </div>
   )
 }

@@ -17,7 +17,6 @@ export interface Participant {
   rating?: string
   org?: string
   hasPieces: boolean
-  avatarUrl?: string | null
 }
 
 export interface EventItem {
@@ -36,7 +35,7 @@ export interface SundaySlot {
 export interface TimelineProps {
   isAuthenticated: boolean
   userId: string | null
-  profile: { nickname: string; rating: 'Beginner' | 'Gevorderd' | 'Expert'; avatar_url?: string | null } | null
+  profile: { nickname: string; rating: 'Beginner' | 'Gevorderd' | 'Expert' } | null
   onRequireAuth: () => void
   onOpenAccount: () => void
 }
@@ -198,7 +197,7 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
         const userIds = [...new Set(registrations.map((registration) => registration.user_id))]
         const { data: profiles, error: profilesError } = await supabase
           .from('profiles')
-          .select('id,nickname,rating,avatar_url')
+          .select('id,nickname,rating')
           .in('id', userIds)
         if (profilesError) {
           setLoadError('Profielen konden niet worden geladen. Controleer de Supabase-configuratie en databasepolicies.')
@@ -218,7 +217,6 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                 isRegistered: true,
                 rating: participantProfile?.rating,
                 hasPieces: registration.has_pieces,
-                avatarUrl: participantProfile?.avatar_url,
               }
             })
         })
@@ -404,35 +402,19 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                                 return (
                                   <div key={rating} className="flex items-center -space-x-2" aria-label={`${participants.length} ${rating}`}>
                                     {participants.slice(0, 4).map((participant) => (
-                                      participant.avatarUrl ? (
-                                        <img
-                                          key={participant.id}
-                                          src={participant.avatarUrl}
-                                          alt=""
-                                          title={participant.name}
-                                          className={`h-8 w-8 rounded-full border-2 border-zinc-950 object-cover ${
-                                            rating === 'Beginner'
-                                              ? 'ring-2 ring-green-700'
-                                              : rating === 'Gevorderd'
-                                                ? 'ring-2 ring-orange-700'
-                                                : 'ring-2 ring-red-700'
-                                          }`}
-                                        />
-                                      ) : (
-                                        <span
-                                          key={participant.id}
-                                          title={participant.name}
-                                          className={`flex h-8 w-8 items-center justify-center rounded-full border-2 text-sm font-semibold ${
-                                            rating === 'Beginner'
-                                              ? 'border-green-700 bg-green-500 text-green-950'
-                                              : rating === 'Gevorderd'
-                                                ? 'border-orange-700 bg-orange-500 text-orange-950'
-                                                : 'border-red-700 bg-red-500 text-red-950'
-                                          }`}
-                                        >
-                                          {participant.name.charAt(0).toUpperCase()}
-                                        </span>
-                                      )
+                                      <span
+                                        key={participant.id}
+                                        title={participant.name}
+                                        className={`flex h-8 w-8 items-center justify-center rounded-full border-2 text-sm font-semibold ${
+                                          rating === 'Beginner'
+                                            ? 'border-green-700 bg-green-500 text-green-950'
+                                            : rating === 'Gevorderd'
+                                              ? 'border-orange-700 bg-orange-500 text-orange-950'
+                                              : 'border-red-700 bg-red-500 text-red-950'
+                                        }`}
+                                      >
+                                        {participant.name.charAt(0).toUpperCase()}
+                                      </span>
                                     ))}
                                     {participants.length > 4 && (
                                       <span
@@ -491,13 +473,9 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                                           key={participant.id}
                                           className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm ${ratingChipClasses[rating]}`}
                                         >
-                                          {participant.avatarUrl ? (
-                                            <img src={participant.avatarUrl} alt="" className="h-5 w-5 rounded-full object-cover" />
-                                          ) : (
-                                            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-zinc-800 text-[10px] font-semibold">
-                                              {participant.name.charAt(0).toUpperCase()}
-                                            </span>
-                                          )}
+                                          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-zinc-800 text-[10px] font-semibold">
+                                            {participant.name.charAt(0).toUpperCase()}
+                                          </span>
                                           <span>{participant.name}</span>
                                           {participant.hasPieces && (
                                             <span className="text-[10px] text-zinc-300" title="Brengt een schaakstukken-set mee">

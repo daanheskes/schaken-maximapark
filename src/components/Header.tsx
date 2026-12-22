@@ -1,14 +1,34 @@
 import { Button } from '@ui/button'
-import { UserIcon } from 'lucide-react'
+import { ChevronDownIcon, UserIcon } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 
 interface HeaderProps {
   isAuthenticated: boolean
   onSignIn: () => void
   onSignOut: () => void
-  onOpenAccount: () => void
+  onEditAccount: () => void
+  onDeleteAccount: () => void
 }
 
-export default function Header({ isAuthenticated, onSignIn, onSignOut, onOpenAccount }: HeaderProps) {
+export default function Header({ isAuthenticated, onSignIn, onSignOut, onEditAccount, onDeleteAccount }: HeaderProps) {
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false)
+  const accountMenuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const closeMenu = (event: MouseEvent) => {
+      if (!accountMenuRef.current?.contains(event.target as Node)) setAccountMenuOpen(false)
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAccountMenuOpen(false)
+    }
+    document.addEventListener('mousedown', closeMenu)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('mousedown', closeMenu)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [])
+
   return (
     <header className="sticky top-0 z-50 border-b border-zinc-800 bg-zinc-950/80 backdrop-blur">
       <div className="container mx-auto flex items-center justify-between gap-3 px-4 py-4">
@@ -18,9 +38,51 @@ export default function Header({ isAuthenticated, onSignIn, onSignOut, onOpenAcc
         </div>
         
         {isAuthenticated ? (
-          <div className="flex gap-2">
-            <Button onClick={onOpenAccount} variant="outline" className="gap-2"><UserIcon className="h-4 w-4" />Account</Button>
-            <Button onClick={onSignOut} variant="ghost">Uitloggen</Button>
+          <div ref={accountMenuRef} className="relative">
+            <Button
+              onClick={() => setAccountMenuOpen((open) => !open)}
+              variant="outline"
+              className="gap-2"
+              aria-expanded={accountMenuOpen}
+            >
+              <UserIcon className="h-4 w-4" />
+              Account
+              <ChevronDownIcon className="h-4 w-4" />
+            </Button>
+            {accountMenuOpen && (
+              <div className="absolute right-0 mt-2 w-56 overflow-hidden rounded-md border border-zinc-700 bg-zinc-950 shadow-xl">
+                <button
+                  type="button"
+                  className="w-full px-4 py-3 text-left text-sm hover:bg-zinc-800"
+                  onClick={() => {
+                    setAccountMenuOpen(false)
+                    onEditAccount()
+                  }}
+                >
+                  Naam/rating wijzigen
+                </button>
+                <button
+                  type="button"
+                  className="w-full border-t border-zinc-800 px-4 py-3 text-left text-sm hover:bg-zinc-800"
+                  onClick={() => {
+                    setAccountMenuOpen(false)
+                    onSignOut()
+                  }}
+                >
+                  Uitloggen
+                </button>
+                <button
+                  type="button"
+                  className="w-full border-t border-zinc-800 px-4 py-3 text-left text-sm text-red-400 hover:bg-red-950"
+                  onClick={() => {
+                    setAccountMenuOpen(false)
+                    onDeleteAccount()
+                  }}
+                >
+                  Account verwijderen
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <Button onClick={onSignIn} variant="outline" className="gap-2 border-zinc-700 bg-zinc-900 text-zinc-100 hover:bg-zinc-800 hover:text-white">

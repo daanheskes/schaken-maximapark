@@ -2,47 +2,17 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   nickname text not null,
   rating text not null default 'Beginner' check (rating in ('Beginner', 'Gevorderd', 'Expert')),
-  avatar_url text,
   updated_at timestamptz not null default now()
 );
 
-alter table public.profiles add column if not exists avatar_url text;
-
-insert into storage.buckets (id, name, public)
-values ('avatars', 'avatars', true)
-on conflict (id) do update set public = excluded.public;
+alter table public.profiles drop column if exists avatar_url;
 
 drop policy if exists "Avatar files are publicly readable" on storage.objects;
-create policy "Avatar files are publicly readable"
-  on storage.objects for select using (bucket_id = 'avatars');
-
 drop policy if exists "Users can upload their avatar" on storage.objects;
-create policy "Users can upload their avatar"
-  on storage.objects for insert
-  with check (
-    bucket_id = 'avatars'
-    and (storage.foldername(name))[1] = auth.uid()::text
-  );
-
 drop policy if exists "Users can update their avatar" on storage.objects;
-create policy "Users can update their avatar"
-  on storage.objects for update
-  using (
-    bucket_id = 'avatars'
-    and (storage.foldername(name))[1] = auth.uid()::text
-  )
-  with check (
-    bucket_id = 'avatars'
-    and (storage.foldername(name))[1] = auth.uid()::text
-  );
-
 drop policy if exists "Users can delete their avatar" on storage.objects;
-create policy "Users can delete their avatar"
-  on storage.objects for delete
-  using (
-    bucket_id = 'avatars'
-    and (storage.foldername(name))[1] = auth.uid()::text
-  );
+delete from storage.objects where bucket_id = 'avatars';
+delete from storage.buckets where id = 'avatars';
 
 alter table public.profiles enable row level security;
 
@@ -84,6 +54,40 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();
+
+create or replace function public.delete_own_account()
+returns void
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Niet aangemeld';
+  end if;
+
+  -- Keep the auth identity and database ID so the user can sign in again.
+  -- Remove personal profile data and registrations as part of the deletion.
+  update public.profiles
+  set nickname = 'Anoniem',
+      rating = 'Beginner',
+      updated_at = now()
+  where id = auth.uid();
+
+  insert into public.profiles (id, nickname, rating)
+  values (auth.uid(), 'Anoniem', 'Beginner')
+  on conflict (id) do update
+  set nickname = 'Anoniem',
+      rating = 'Beginner',
+      updated_at = now();
+
+  delete from public.registrations where user_id = auth.uid();
+end;
+$$;
+
+revoke all on function public.delete_own_account() from public;
+revoke all on function public.delete_own_account() from anon;
+grant execute on function public.delete_own_account() to authenticated;
 
 insert into public.profiles (id, nickname, rating)
 select
