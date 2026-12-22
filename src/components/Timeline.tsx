@@ -427,7 +427,7 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                       )
                     })()}
 
-                    <div className="flex flex-wrap items-center gap-4">
+                    <div className="mt-4 flex flex-wrap items-center gap-4">
                       <Button
                         type="button"
                         onClick={() => void toggleRegistration(event.id)}
