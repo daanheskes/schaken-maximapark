@@ -81,6 +81,11 @@ drop policy if exists "Users can remove their own registration" on public.regist
 create policy "Users can remove their own registration"
   on public.registrations for delete using (auth.uid() = user_id);
 
+grant usage on schema public to anon, authenticated;
+grant select on table public.profiles, public.registrations to anon, authenticated;
+grant insert, update on table public.profiles to authenticated;
+grant insert, update, delete on table public.registrations to authenticated;
+
 do $$
 begin
   if not exists (

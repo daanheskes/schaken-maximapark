@@ -23,7 +23,13 @@ export default function AccountModal({ open, userId, onClose, onSaved }: Account
   useEffect(() => {
     if (!open || !userId || !supabase) return
     void supabase.from('profiles').select('nickname, rating').eq('id', userId).single()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        if (error) {
+          if (error.code !== 'PGRST116') {
+            console.error('Profiel laden mislukt', error)
+          }
+          return
+        }
         if (!data) return
         setNickname(data.nickname)
         setRating(data.rating as Profile['rating'])
@@ -42,7 +48,8 @@ export default function AccountModal({ open, userId, onClose, onSaved }: Account
       .upsert({ id: userId, ...profile, updated_at: new Date().toISOString() })
     setSaving(false)
     if (error) {
-      setSaveError('Je profiel kon niet worden opgeslagen.')
+      console.error('Profiel opslaan mislukt', error)
+      setSaveError(`Je profiel kon niet worden opgeslagen (${error.code ?? 'onbekende fout'}): ${error.message}`)
       return
     }
     onSaved(profile)
