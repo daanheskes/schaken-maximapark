@@ -196,7 +196,7 @@ grant usage on schema public to anon, authenticated;
 grant select on table public.profiles, public.registrations to anon, authenticated;
 grant insert on table public.profiles to authenticated;
 revoke update on table public.profiles from authenticated;
-grant update (nickname, rating, updated_at) on table public.profiles to authenticated;
+grant update (id, nickname, rating, updated_at) on table public.profiles to authenticated;
 grant insert, update, delete on table public.registrations to authenticated;
 
 do $$

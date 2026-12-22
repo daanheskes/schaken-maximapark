@@ -48,7 +48,7 @@ export default function AccountModal({ open, mode, userId, onClose, onSaved, onD
   const save = async (): Promise<void> => {
     if (!supabase || !userId || !nickname.trim()) return
     if (containsInappropriateName(nickname)) {
-      setSaveError('Deze naam bevat ongepaste scheld- of seksueel getinte taal.')
+      setSaveError('Deze naam bevat ongepaste scheld- of seksueel getinte taal. Als je gekozen naam ongepast is, kan je account worden verwijderd.')
       return
     }
     setSaving(true)
