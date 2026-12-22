@@ -7,6 +7,7 @@ interface AdminProfile {
   nickname: string
   rating: string
   banned: boolean
+  last_active_at: string | null
 }
 
 interface AdminModalProps {
@@ -20,26 +21,49 @@ export default function AdminModal({ open, onClose, currentUserId }: AdminModalP
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busyUserId, setBusyUserId] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [page, setPage] = useState(0)
+  const [total, setTotal] = useState(0)
+  const pageSize = 25
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      setDebouncedSearch(search)
+      setPage(0)
+    }, 300)
+    return () => window.clearTimeout(timeout)
+  }, [search])
 
   const loadProfiles = async (): Promise<void> => {
     if (!supabase) return
     setLoading(true)
     setError(null)
-    const { data, error: loadError } = await supabase
+    let query = supabase
       .from('profiles')
-      .select('id,nickname,rating,banned')
+      .select('id,nickname,rating,banned,last_active_at', { count: 'exact' })
+
+    if (debouncedSearch.trim()) {
+      query = query.ilike('nickname', `%${debouncedSearch.trim()}%`)
+    }
+
+    const { data, error: loadError, count } = await query
+      .order('last_active_at', { ascending: false, nullsFirst: false })
       .order('nickname')
+      .range(page * pageSize, (page + 1) * pageSize - 1)
+
     setLoading(false)
     if (loadError) {
       setError(`Spelers konden niet worden geladen: ${loadError.message}`)
       return
     }
     setProfiles((data ?? []) as AdminProfile[])
+    setTotal(count ?? 0)
   }
 
   useEffect(() => {
     if (open) void loadProfiles()
-  }, [open])
+  }, [open, debouncedSearch, page])
 
   if (!open) return null
 
@@ -75,29 +99,52 @@ export default function AdminModal({ open, onClose, currentUserId }: AdminModalP
         </div>
         <div className="max-h-[70vh] overflow-y-auto p-5">
           {error && <p role="alert" className="mb-4 text-sm text-red-300">{error}</p>}
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Zoek op naam..."
+            className="mb-4 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white outline-none focus:border-green-600"
+          />
           {loading ? (
             <p className="text-sm text-zinc-400">Laden...</p>
           ) : (
-            <div className="grid gap-2">
-              {profiles.map((profile) => (
-                <div key={profile.id} className="flex items-center justify-between gap-3 rounded-md border border-zinc-800 p-3">
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-white">{profile.nickname}</p>
-                    <p className="text-xs text-zinc-500">{profile.rating}{profile.banned ? ' · gebanned' : ''}</p>
+            <>
+              <div className="grid gap-2">
+                {profiles.map((profile) => (
+                  <div key={profile.id} className="flex items-center justify-between gap-3 rounded-md border border-zinc-800 p-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-white">{profile.nickname}</p>
+                      <p className="text-xs text-zinc-500">
+                        {profile.rating}
+                        {profile.last_active_at
+                          ? ` · actief ${new Intl.DateTimeFormat('nl-NL', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(profile.last_active_at))}`
+                          : ' · nog niet actief'}
+                        {profile.banned ? ' · gebanned' : ''}
+                      </p>
+                    </div>
+                    {profile.id !== currentUserId && (
+                      <Button
+                        variant={profile.banned ? 'outline' : 'default'}
+                        className={!profile.banned ? 'bg-red-700 hover:bg-red-600' : ''}
+                        disabled={busyUserId === profile.id}
+                        onClick={() => void changeBan(profile)}
+                      >
+                        {busyUserId === profile.id ? 'Bezig...' : profile.banned ? 'Debannen' : 'Bannen'}
+                      </Button>
+                    )}
                   </div>
-                  {profile.id !== currentUserId && (
-                    <Button
-                      variant={profile.banned ? 'outline' : 'default'}
-                      className={!profile.banned ? 'bg-red-700 hover:bg-red-600' : ''}
-                      disabled={busyUserId === profile.id}
-                      onClick={() => void changeBan(profile)}
-                    >
-                      {busyUserId === profile.id ? 'Bezig...' : profile.banned ? 'Debannen' : 'Bannen'}
-                    </Button>
-                  )}
+                ))}
+              </div>
+              {profiles.length === 0 && <p className="text-sm text-zinc-400">Geen spelers gevonden.</p>}
+              {total > pageSize && (
+                <div className="mt-4 flex items-center justify-between text-sm text-zinc-400">
+                  <Button variant="outline" disabled={page === 0} onClick={() => setPage((current) => current - 1)}>Vorige</Button>
+                  <span>Pagina {page + 1} van {Math.ceil(total / pageSize)}</span>
+                  <Button variant="outline" disabled={(page + 1) * pageSize >= total} onClick={() => setPage((current) => current + 1)}>Volgende</Button>
                 </div>
-              ))}
-            </div>
+              )}
+            </>
           )}
         </div>
       </div>

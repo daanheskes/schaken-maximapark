@@ -39,6 +39,18 @@ function App() {
     void supabase.rpc('is_admin').then(({ data }) => setIsAdmin(data === true))
   }, [userId])
 
+  useEffect(() => {
+    if (!supabase || !userId) return
+
+    const markActive = (): void => {
+      void supabase?.rpc('mark_profile_active')
+    }
+
+    markActive()
+    const interval = window.setInterval(markActive, 5 * 60 * 1000)
+    return () => window.clearInterval(interval)
+  }, [userId])
+
   const signOut = async (): Promise<void> => {
     await supabase?.auth.signOut()
   }
