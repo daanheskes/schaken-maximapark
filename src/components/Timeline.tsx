@@ -46,8 +46,15 @@ const getNextSundays = (count: number): SundaySlot[] => {
 
   const nextSunday = new Date(today.getFullYear(), today.getMonth(), today.getDate())
   const dayOfWeek = nextSunday.getDay()
-  if (dayOfWeek !== 0) {
+  const [startHour, startMinute] = '11:00'.split(':').map(Number)
+  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate(), startHour, startMinute)
+
+  if (dayOfWeek === 0 && today < todayStart) {
+    // Today is still upcoming, so use it as the first Sunday.
+  } else if (dayOfWeek !== 0) {
     nextSunday.setDate(nextSunday.getDate() + (7 - dayOfWeek))
+  } else {
+    nextSunday.setDate(nextSunday.getDate() + 7)
   }
 
   for (let i = 0; i < count; i++) {
@@ -64,6 +71,29 @@ const getNextSundays = (count: number): SundaySlot[] => {
   }
 
   return result
+}
+
+const getEventStart = (event: EventItem): Date => {
+  const [hour, minute] = event.time.split(':').map(Number)
+  return new Date(event.date.getFullYear(), event.date.getMonth(), event.date.getDate(), hour, minute)
+}
+
+const getCountdownLabel = (event: EventItem, now: Date): string => {
+  const eventStart = getEventStart(event)
+  const sameDay =
+    eventStart.getFullYear() === now.getFullYear() &&
+    eventStart.getMonth() === now.getMonth() &&
+    eventStart.getDate() === now.getDate()
+
+  if (sameDay) {
+    const hours = Math.max(1, Math.ceil((eventStart.getTime() - now.getTime()) / (1000 * 60 * 60)))
+    return `Over ${hours} uur`
+  }
+
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+  const eventUtc = Date.UTC(eventStart.getFullYear(), eventStart.getMonth(), eventStart.getDate())
+  const days = Math.max(1, Math.round((eventUtc - todayUtc) / (1000 * 60 * 60 * 24)))
+  return `Over ${days} ${days === 1 ? 'dag' : 'dagen'}`
 }
 
 const getIsoWeek = (date: Date): number => {
@@ -109,6 +139,12 @@ const ratingDotClasses: Record<PlayerRating, string> = {
 export default function Timeline({ isAuthenticated, userId, profile, onRequireAuth, onOpenAccount }: TimelineProps): React.JSX.Element {
   const [events, setEvents] = useState<EventItem[]>([])
   const [openParticipantDetails, setOpenParticipantDetails] = useState<Set<string>>(new Set())
+  const [now, setNow] = useState(() => new Date())
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(new Date()), 60 * 1000)
+    return () => window.clearInterval(interval)
+  }, [])
 
   const toggleParticipantDetails = (eventId: string): void => {
     setOpenParticipantDetails((previous) => {
@@ -243,7 +279,7 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
   return (
     <div className="max-w-3xl mx-auto">
       <div className="flex justify-between items-center mb-6">
-        <h1 className="text-3xl font-bold text-white">Aankomende Speelmomenten</h1>
+      <h1 className="text-2xl sm:text-3xl font-bold text-white">Aankomende Speelmomenten</h1>
       </div>
 
       <div className="relative pl-10 space-y-4">
@@ -266,11 +302,11 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                 )}
                 <div className="absolute -left-[30px] top-7 h-3 w-3 rounded-full border-2 border-zinc-950 bg-green-600" aria-hidden="true" />
                 <Card className="border-zinc-800 bg-zinc-900 hover:border-zinc-700 transition-colors">
-                  <CardHeader className="pb-3 flex items-start justify-between gap-4">
-                    <div className="flex items-center gap-3">
-                      <CalendarIcon className="h-5 w-5 text-zinc-400" />
+                  <CardHeader className="pb-3 flex items-start justify-between gap-2 sm:gap-4">
+                    <div className="flex items-center gap-2 sm:gap-3">
+                      <CalendarIcon className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 text-zinc-400" />
                       <div>
-                        <h2 className="text-xl font-semibold text-white">
+                        <h2 className="text-base sm:text-xl font-semibold leading-tight text-white">
                           {event.date.toLocaleDateString('nl-NL', {
                             weekday: 'short',
                             day: 'numeric',
@@ -281,7 +317,11 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                         {event.note && <p className="text-zinc-400 text-sm">{event.note}</p>}
                       </div>
                     </div>
-
+                    {index === 0 && (
+                      <Badge className="shrink-0 border-green-600/50 bg-green-950/70 px-2 py-0.5 text-xs text-green-300 sm:px-2.5 sm:py-1">
+                        {getCountdownLabel(event, now)}
+                      </Badge>
+                    )}
                   </CardHeader>
 
                   <CardContent>
