@@ -71,7 +71,7 @@ export default function AccountModal({ open, mode, userId, onClose, onSaved, onD
     if (!supabase || deleteName.trim() !== getSafeDisplayName(nickname)) return
     setDeleting(true)
     setDeleteError(null)
-    const { error } = await supabase.rpc('delete_own_account')
+    const { error } = await supabase.rpc('delete_own_account', {})
     setDeleting(false)
     if (error) {
       console.error('Account verwijderen mislukt', error)
