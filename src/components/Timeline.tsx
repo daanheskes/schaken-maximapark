@@ -140,6 +140,7 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
   const [events, setEvents] = useState<EventItem[]>([])
   const [openParticipantDetails, setOpenParticipantDetails] = useState<Set<string>>(new Set())
   const [now, setNow] = useState(() => new Date())
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(new Date()), 60 * 1000)
@@ -182,17 +183,28 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
 
     if (supabase) {
       const eventIds = initialEvents.map((event) => event.id)
-      const { data: registrations } = await supabase
+      const { data: registrations, error: registrationsError } = await supabase
         .from('registrations')
         .select('event_id,user_id,has_pieces')
         .in('event_id', eventIds)
 
+      if (registrationsError) {
+        setLoadError('Aanmeldingen konden niet worden geladen. Controleer de Supabase-configuratie en databasepolicies.')
+        setEvents(initialEvents)
+        return
+      }
+
       if (registrations && registrations.length > 0) {
         const userIds = [...new Set(registrations.map((registration) => registration.user_id))]
-        const { data: profiles } = await supabase
+        const { data: profiles, error: profilesError } = await supabase
           .from('profiles')
           .select('id,nickname,rating')
           .in('id', userIds)
+        if (profilesError) {
+          setLoadError('Profielen konden niet worden geladen. Controleer de Supabase-configuratie en databasepolicies.')
+        } else {
+          setLoadError(null)
+        }
         const profileByUser = new Map(profiles?.map((item) => [item.id, item]) ?? [])
 
         initialEvents.forEach((event) => {
@@ -209,6 +221,8 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
               }
             })
         })
+      } else {
+        setLoadError(null)
       }
     }
 
@@ -217,6 +231,28 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
 
   useEffect(() => {
     void initializeEvents()
+  }, [initializeEvents])
+
+  useEffect(() => {
+    void initializeEvents()
+  }, [profile?.nickname, profile?.rating, initializeEvents])
+
+  useEffect(() => {
+    if (!supabase) return
+    const client = supabase
+
+    const profilesChannel = client
+      .channel('profile-name-changes')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'profiles' },
+        () => void initializeEvents()
+      )
+      .subscribe()
+
+    return () => {
+      void client.removeChannel(profilesChannel)
+    }
   }, [initializeEvents])
 
   const toggleRegistration = async (eventId: string): Promise<void> => {
@@ -233,26 +269,29 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
     const event = events.find((item) => item.id === eventId)
     const isRegistered = event?.participants.some((participant) => participant.id === userId)
     if (isRegistered) {
-      await supabase.from('registrations').delete().eq('event_id', eventId).eq('user_id', userId)
-      setEvents((previous) => previous.map((item) => item.id === eventId
-        ? { ...item, participants: item.participants.filter((participant) => participant.id !== userId) }
-        : item))
+      const { error } = await supabase
+        .from('registrations')
+        .delete()
+        .eq('event_id', eventId)
+        .eq('user_id', userId)
+      if (error) {
+        setLoadError('Uitschrijven is mislukt. Probeer het opnieuw.')
+        return
+      }
+      setLoadError(null)
+      await initializeEvents()
       return
     }
 
-    await supabase.from('registrations').upsert({ event_id: eventId, user_id: userId, has_pieces: false })
-    setEvents((previous) => previous.map((item) => item.id === eventId
-      ? {
-          ...item,
-          participants: [...item.participants, {
-            id: userId,
-            name: profile.nickname,
-            isRegistered: true,
-            rating: profile.rating,
-            hasPieces: false,
-          }],
-        }
-      : item))
+    const { error } = await supabase
+      .from('registrations')
+      .upsert({ event_id: eventId, user_id: userId, has_pieces: false }, { onConflict: 'event_id,user_id' })
+    if (error) {
+      setLoadError('Inschrijven is mislukt. Controleer of je bent ingelogd en of de Supabase-databasepolicies juist zijn.')
+      return
+    }
+    setLoadError(null)
+    await initializeEvents()
   }
 
   const updatePiecesForRegistration = async (eventId: string, hasPieces: boolean): Promise<void> => {
@@ -264,16 +303,12 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
       .eq('event_id', eventId)
       .eq('user_id', userId)
 
-    if (error) return
-
-    setEvents((previous) => previous.map((item) => item.id === eventId
-      ? {
-          ...item,
-          participants: item.participants.map((participant) =>
-            participant.id === userId ? { ...participant, hasPieces } : participant
-          ),
-        }
-      : item))
+    if (error) {
+      setLoadError('Het aangeven van schaakstukken is mislukt.')
+      return
+    }
+    setLoadError(null)
+    await initializeEvents()
   }
 
   return (
@@ -281,6 +316,11 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
       <div className="flex justify-between items-center mb-6">
       <h1 className="text-2xl sm:text-3xl font-bold text-white">Aankomende Speelmomenten</h1>
       </div>
+      {loadError && (
+        <div role="alert" className="mb-4 rounded-md border border-red-800 bg-red-950 px-3 py-2 text-sm text-red-200">
+          {loadError}
+        </div>
+      )}
 
       <div className="relative pl-10 space-y-4">
         <div className="absolute bottom-5 left-4 top-5 w-px bg-zinc-700" aria-hidden="true" />

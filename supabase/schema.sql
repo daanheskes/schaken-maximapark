@@ -7,12 +7,15 @@ create table if not exists public.profiles (
 
 alter table public.profiles enable row level security;
 
+drop policy if exists "Profiles are readable by everyone" on public.profiles;
 create policy "Profiles are readable by everyone"
   on public.profiles for select using (true);
 
+drop policy if exists "Users can insert their own profile" on public.profiles;
 create policy "Users can insert their own profile"
   on public.profiles for insert with check (auth.uid() = id);
 
+drop policy if exists "Users can update their own profile" on public.profiles;
 create policy "Users can update their own profile"
   on public.profiles for update using (auth.uid() = id);
 
@@ -25,7 +28,10 @@ begin
   insert into public.profiles (id, nickname, rating)
   values (
     new.id,
-    coalesce(nullif(new.raw_user_meta_data->>'full_name', ''), split_part(new.email, '@', 1)),
+    coalesce(
+      nullif(trim(new.raw_user_meta_data->>'given_name'), ''),
+      'Anoniem'
+    ),
     'Beginner'
   )
   on conflict (id) do nothing;
@@ -38,6 +44,17 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();
 
+insert into public.profiles (id, nickname, rating)
+select
+  users.id,
+  coalesce(
+    nullif(trim(users.raw_user_meta_data->>'given_name'), ''),
+    'Anoniem'
+  ),
+  'Beginner'
+from auth.users users
+on conflict (id) do nothing;
+
 create table if not exists public.registrations (
   event_id text not null,
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -48,14 +65,32 @@ create table if not exists public.registrations (
 
 alter table public.registrations enable row level security;
 
+drop policy if exists "Registrations are readable by everyone" on public.registrations;
 create policy "Registrations are readable by everyone"
   on public.registrations for select using (true);
 
+drop policy if exists "Users can add their own registration" on public.registrations;
 create policy "Users can add their own registration"
   on public.registrations for insert with check (auth.uid() = user_id);
 
+drop policy if exists "Users can update their own registration" on public.registrations;
 create policy "Users can update their own registration"
   on public.registrations for update using (auth.uid() = user_id);
 
+drop policy if exists "Users can remove their own registration" on public.registrations;
 create policy "Users can remove their own registration"
   on public.registrations for delete using (auth.uid() = user_id);
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'profiles'
+  ) then
+    alter publication supabase_realtime add table public.profiles;
+  end if;
+end;
+$$;

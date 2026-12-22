@@ -18,6 +18,7 @@ export default function AccountModal({ open, userId, onClose, onSaved }: Account
   const [nickname, setNickname] = useState('')
   const [rating, setRating] = useState<Profile['rating']>('Beginner')
   const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open || !userId || !supabase) return
@@ -34,10 +35,17 @@ export default function AccountModal({ open, userId, onClose, onSaved }: Account
   const save = async (): Promise<void> => {
     if (!supabase || !userId || !nickname.trim()) return
     setSaving(true)
+    setSaveError(null)
     const profile = { nickname: nickname.trim(), rating }
-    await supabase.from('profiles').upsert({ id: userId, ...profile, updated_at: new Date().toISOString() })
-    onSaved(profile)
+    const { error } = await supabase
+      .from('profiles')
+      .upsert({ id: userId, ...profile, updated_at: new Date().toISOString() })
     setSaving(false)
+    if (error) {
+      setSaveError('Je profiel kon niet worden opgeslagen.')
+      return
+    }
+    onSaved(profile)
     onClose()
   }
 
@@ -58,6 +66,7 @@ export default function AccountModal({ open, userId, onClose, onSaved }: Account
               <option value="Expert">Expert</option>
             </select>
           </label>
+          {saveError && <p role="alert" className="text-sm text-red-300">{saveError}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={onClose}>Annuleren</Button>
             <Button onClick={() => void save()} disabled={saving || !nickname.trim()}>{saving ? 'Opslaan...' : 'Opslaan'}</Button>
