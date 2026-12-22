@@ -8,6 +8,7 @@ interface AdminProfile {
   rating: string
   banned: boolean
   last_active_at: string | null
+  email: string | null
 }
 
 interface AdminModalProps {
@@ -25,6 +26,7 @@ export default function AdminModal({ open, onClose, currentUserId }: AdminModalP
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [page, setPage] = useState(0)
   const [total, setTotal] = useState(0)
+  const [activeTab, setActiveTab] = useState<'all' | 'banned'>('all')
   const pageSize = 25
 
   useEffect(() => {
@@ -39,31 +41,41 @@ export default function AdminModal({ open, onClose, currentUserId }: AdminModalP
     if (!supabase) return
     setLoading(true)
     setError(null)
-    let query = supabase
-      .from('profiles')
-      .select('id,nickname,rating,banned,last_active_at', { count: 'exact' })
-
-    if (debouncedSearch.trim()) {
-      query = query.ilike('nickname', `%${debouncedSearch.trim()}%`)
-    }
-
-    const { data, error: loadError, count } = await query
-      .order('last_active_at', { ascending: false, nullsFirst: false })
-      .order('nickname')
-      .range(page * pageSize, (page + 1) * pageSize - 1)
+    const { data, error: loadError } = await supabase.rpc('admin_list_profiles', {
+      search_term: debouncedSearch.trim(),
+      banned_only: activeTab === 'banned',
+      page_number: page,
+      page_size: pageSize,
+    })
 
     setLoading(false)
     if (loadError) {
       setError(`Spelers konden niet worden geladen: ${loadError.message}`)
       return
     }
-    setProfiles((data ?? []) as AdminProfile[])
-    setTotal(count ?? 0)
+    const rows = (data ?? []) as Array<{
+      profile_id: string
+      profile_nickname: string
+      profile_rating: string
+      profile_banned: boolean
+      profile_last_active_at: string | null
+      profile_email: string | null
+      total_count: number
+    }>
+    setProfiles(rows.map((row) => ({
+      id: row.profile_id,
+      nickname: row.profile_nickname,
+      rating: row.profile_rating,
+      banned: row.profile_banned,
+      last_active_at: row.profile_last_active_at,
+      email: row.profile_email,
+    })))
+    setTotal(rows[0]?.total_count ?? 0)
   }
 
   useEffect(() => {
     if (open) void loadProfiles()
-  }, [open, debouncedSearch, page])
+  }, [open, debouncedSearch, page, activeTab])
 
   if (!open) return null
 
@@ -99,11 +111,31 @@ export default function AdminModal({ open, onClose, currentUserId }: AdminModalP
         </div>
         <div className="max-h-[70vh] overflow-y-auto p-5">
           {error && <p role="alert" className="mb-4 text-sm text-red-300">{error}</p>}
+          <div className="mb-4 flex gap-2">
+            <Button
+              variant={activeTab === 'all' ? 'default' : 'outline'}
+              onClick={() => {
+                setActiveTab('all')
+                setPage(0)
+              }}
+            >
+              Alle spelers
+            </Button>
+            <Button
+              variant={activeTab === 'banned' ? 'default' : 'outline'}
+              onClick={() => {
+                setActiveTab('banned')
+                setPage(0)
+              }}
+            >
+              Verbannen spelers
+            </Button>
+          </div>
           <input
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Zoek op naam..."
+            placeholder="Zoek op naam of e-mailadres..."
             className="mb-4 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white outline-none focus:border-green-600"
           />
           {loading ? (
@@ -117,6 +149,7 @@ export default function AdminModal({ open, onClose, currentUserId }: AdminModalP
                       <p className="truncate font-medium text-white">{profile.nickname}</p>
                       <p className="text-xs text-zinc-500">
                         {profile.rating}
+                        {profile.email ? ` · ${profile.email}` : ''}
                         {profile.last_active_at
                           ? ` · actief ${new Intl.DateTimeFormat('nl-NL', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(profile.last_active_at))}`
                           : ' · nog niet actief'}
