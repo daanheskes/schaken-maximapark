@@ -33,11 +33,11 @@ begin
   with filtered as (
     select
       p.id,
-      p.nickname,
-      p.rating,
+      p.nickname::text,
+      p.rating::text,
       p.banned,
       p.last_active_at,
-      u.email
+      u.email::text as email
     from public.profiles p
     left join auth.users u on u.id = p.id
     where (not banned_only or p.banned)

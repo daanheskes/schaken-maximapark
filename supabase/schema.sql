@@ -258,7 +258,7 @@ begin
 
   return query
   with filtered as (
-    select p.id, p.nickname, p.rating, p.banned, p.last_active_at, u.email
+    select p.id, p.nickname::text, p.rating::text, p.banned, p.last_active_at, u.email::text as email
     from public.profiles p
     left join auth.users u on u.id = p.id
     where (not banned_only or p.banned)
