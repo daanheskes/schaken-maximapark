@@ -7,6 +7,7 @@ import { isSupabaseConfigured, supabase } from '@/lib/supabase'
 interface Profile {
   nickname: string
   rating: 'Beginner' | 'Gevorderd' | 'Expert'
+  avatar_url?: string | null
 }
 
 function App() {
@@ -28,9 +29,9 @@ function App() {
       setProfile(null)
       return
     }
-    void supabase.from('profiles').select('nickname, rating').eq('id', userId).single()
+    void supabase.from('profiles').select('nickname, rating, avatar_url').eq('id', userId).single()
       .then(({ data }) => {
-        if (data) setProfile({ nickname: data.nickname, rating: data.rating as Profile['rating'] })
+        if (data) setProfile({ nickname: data.nickname, rating: data.rating as Profile['rating'], avatar_url: data.avatar_url })
       })
   }, [userId])
 

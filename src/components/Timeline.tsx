@@ -1,7 +1,7 @@
 import { Card, CardContent, CardHeader } from '@ui/card'
 import { Button } from '@ui/button'
 import { Badge } from '@ui/badge'
-import { UserIcon, CalendarIcon } from 'lucide-react'
+import { CalendarIcon } from 'lucide-react'
 import React, { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 
@@ -17,6 +17,7 @@ export interface Participant {
   rating?: string
   org?: string
   hasPieces: boolean
+  avatarUrl?: string | null
 }
 
 export interface EventItem {
@@ -35,7 +36,7 @@ export interface SundaySlot {
 export interface TimelineProps {
   isAuthenticated: boolean
   userId: string | null
-  profile: { nickname: string; rating: 'Beginner' | 'Gevorderd' | 'Expert' } | null
+  profile: { nickname: string; rating: 'Beginner' | 'Gevorderd' | 'Expert'; avatar_url?: string | null } | null
   onRequireAuth: () => void
   onOpenAccount: () => void
 }
@@ -180,7 +181,6 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
       note: '',
       participants: [],
     }))
-
     if (supabase) {
       const eventIds = initialEvents.map((event) => event.id)
       const { data: registrations, error: registrationsError } = await supabase
@@ -198,7 +198,7 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
         const userIds = [...new Set(registrations.map((registration) => registration.user_id))]
         const { data: profiles, error: profilesError } = await supabase
           .from('profiles')
-          .select('id,nickname,rating')
+          .select('id,nickname,rating,avatar_url')
           .in('id', userIds)
         if (profilesError) {
           setLoadError('Profielen konden niet worden geladen. Controleer de Supabase-configuratie en databasepolicies.')
@@ -218,6 +218,7 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                 isRegistered: true,
                 rating: participantProfile?.rating,
                 hasPieces: registration.has_pieces,
+                avatarUrl: participantProfile?.avatar_url,
               }
             })
         })
@@ -241,17 +242,22 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
     if (!supabase) return
     const client = supabase
 
-    const profilesChannel = client
-      .channel('profile-name-changes')
+    const timelineChangesChannel = client
+      .channel('timeline-changes')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'profiles' },
         () => void initializeEvents()
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'registrations' },
+        () => void initializeEvents()
+      )
       .subscribe()
 
     return () => {
-      void client.removeChannel(profilesChannel)
+      void client.removeChannel(timelineChangesChannel)
     }
   }, [initializeEvents])
 
@@ -370,7 +376,7 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                         variant="outline"
                         className="mb-3 text-zinc-500 border-zinc-700 bg-transparent px-3 py-1 text-sm"
                       >
-                        Nog geen aanmeldingen
+                        Nog geen inschrijvingen
                       </Badge>
                     ) : (() => {
                       const groups: PlayerRating[] = ['Beginner', 'Gevorderd', 'Expert']
@@ -386,42 +392,69 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                             type="button"
                             onClick={() => toggleParticipantDetails(event.id)}
                             aria-expanded={openParticipantDetails.has(event.id)}
-                            className="flex items-center gap-1 flex-wrap rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600"
+                            className="flex flex-col items-start rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600"
                           >
-                            {groups.map((rating) => {
-                              const participants = event.participants.filter(
-                                (participant) => normalizeRating(participant.rating) === rating
-                              )
-                              if (participants.length === 0) return null
+                            <div className="flex items-center gap-1 flex-wrap">
+                              {groups.map((rating) => {
+                                const participants = event.participants.filter(
+                                  (participant) => normalizeRating(participant.rating) === rating
+                                )
+                                if (participants.length === 0) return null
 
-                              return (
-                                <div key={rating} className="flex items-center -space-x-2" aria-label={`${participants.length} ${rating}`}>
-                                  {participants.map((participant) => (
-                                    <UserIcon
-                                      key={participant.id}
-                                      className={`h-5 w-5 rounded-full bg-zinc-900 ${
-                                        rating === 'Beginner'
-                                          ? 'text-green-500'
-                                          : rating === 'Gevorderd'
-                                            ? 'text-orange-500'
-                                            : 'text-red-500'
-                                      }`}
-                                      aria-hidden="true"
-                                    />
-                                  ))}
-                                </div>
-                              )
-                            })}
-                            <div className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
-                              hasEnoughChessPieces
-                                ? 'border-green-700 bg-green-950/50 text-green-300'
-                                : 'border-amber-700 bg-amber-950/50 text-amber-300'
-                            }`}>
-                              {hasEnoughChessPieces
-                                ? 'Schaakstukken genoeg'
-                                : `Te weinig schaakstukken · nog ${missingChessSets} ${missingChessSets === 1 ? 'set' : 'sets'} nodig`}
-                              {' · '}{chessSets} {chessSets === 1 ? 'set' : 'sets'} ({chessCapacity} plaatsen)
+                                return (
+                                  <div key={rating} className="flex items-center -space-x-2" aria-label={`${participants.length} ${rating}`}>
+                                    {participants.slice(0, 4).map((participant) => (
+                                      participant.avatarUrl ? (
+                                        <img
+                                          key={participant.id}
+                                          src={participant.avatarUrl}
+                                          alt=""
+                                          title={participant.name}
+                                          className={`h-8 w-8 rounded-full border-2 border-zinc-950 object-cover ${
+                                            rating === 'Beginner'
+                                              ? 'ring-2 ring-green-700'
+                                              : rating === 'Gevorderd'
+                                                ? 'ring-2 ring-orange-700'
+                                                : 'ring-2 ring-red-700'
+                                          }`}
+                                        />
+                                      ) : (
+                                        <span
+                                          key={participant.id}
+                                          title={participant.name}
+                                          className={`flex h-8 w-8 items-center justify-center rounded-full border-2 text-sm font-semibold ${
+                                            rating === 'Beginner'
+                                              ? 'border-green-700 bg-green-500 text-green-950'
+                                              : rating === 'Gevorderd'
+                                                ? 'border-orange-700 bg-orange-500 text-orange-950'
+                                                : 'border-red-700 bg-red-500 text-red-950'
+                                          }`}
+                                        >
+                                          {participant.name.charAt(0).toUpperCase()}
+                                        </span>
+                                      )
+                                    ))}
+                                    {participants.length > 4 && (
+                                      <span
+                                        className={`flex h-8 w-8 items-center justify-center rounded-full border-2 border-zinc-950 text-xs font-semibold ${
+                                          rating === 'Beginner'
+                                            ? 'bg-green-700 text-green-950'
+                                            : rating === 'Gevorderd'
+                                              ? 'bg-orange-700 text-orange-950'
+                                              : 'bg-red-700 text-red-950'
+                                        }`}
+                                        title={`${participants.length - 4} meer ${rating.toLowerCase()} spelers`}
+                                      >
+                                        +{participants.length - 4}
+                                      </span>
+                                    )}
+                                  </div>
+                                )
+                              })}
                             </div>
+                            <span className="mt-1 text-sm font-medium text-zinc-300">
+                              {event.participants.length} {event.participants.length === 1 ? 'speler' : 'spelers'} ingeschreven
+                            </span>
                           </button>
 
                           <div className={`absolute left-0 top-full z-30 mt-2 w-max max-w-[min(42rem,calc(100vw-3rem))] rounded-lg border border-zinc-700 bg-zinc-950 p-3 shadow-xl transition-opacity ${
@@ -429,6 +462,16 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                               ? 'visible opacity-100'
                               : 'invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100'
                           }`}>
+                            <div className={`mb-3 rounded-md border px-2.5 py-1 text-xs font-medium ${
+                              hasEnoughChessPieces
+                                ? 'border-green-700 bg-green-950/50 text-green-300'
+                                : 'border-amber-700 bg-amber-950/50 text-amber-300'
+                            }`}>
+                              {hasEnoughChessPieces
+                                ? 'Voldoende schaakstukken'
+                                : `Te weinig schaakstukken · nog ${missingChessSets} ${missingChessSets === 1 ? 'set' : 'sets'} nodig`}
+                              {' · '}{chessSets} {chessSets === 1 ? 'set' : 'sets'} ({chessCapacity} spelers)
+                            </div>
                             <div className="flex gap-4 flex-wrap">
                               {groups.map((rating) => {
                                 const participants = event.participants.filter(
@@ -448,7 +491,13 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                                           key={participant.id}
                                           className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm ${ratingChipClasses[rating]}`}
                                         >
-                                          <UserIcon className="h-3.5 w-3.5" />
+                                          {participant.avatarUrl ? (
+                                            <img src={participant.avatarUrl} alt="" className="h-5 w-5 rounded-full object-cover" />
+                                          ) : (
+                                            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-zinc-800 text-[10px] font-semibold">
+                                              {participant.name.charAt(0).toUpperCase()}
+                                            </span>
+                                          )}
                                           <span>{participant.name}</span>
                                           {participant.hasPieces && (
                                             <span className="text-[10px] text-zinc-300" title="Brengt een schaakstukken-set mee">
@@ -471,7 +520,9 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                       <Button
                         type="button"
                         onClick={() => void toggleRegistration(event.id)}
-                        className="bg-green-600 hover:bg-green-700 text-white"
+                        className={event.participants.some((participant) => participant.id === userId)
+                          ? 'bg-red-600 hover:bg-red-700 text-white'
+                          : 'bg-green-600 hover:bg-green-700 text-white'}
                       >
                         {event.participants.some((participant) => participant.id === userId)
                           ? 'Uitschrijven'
