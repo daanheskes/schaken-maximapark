@@ -13,16 +13,26 @@ Schaken buiten organiseren kan lastig zijn als niet bekend is wie aanwezig gaat 
 - bekijk de komende speelmomenten;
 - meld je aan of af voor een zondagse speelsessie;
 - geef aan of je zelf een schaakstukken-set meeneemt;
+- geef aan of je een schaakklok meeneemt;
 - zie deelnemers gegroepeerd op speelniveau;
+- gebruik tijdens het betreffende speelmoment een chat met vaste meldingen;
 - controleer of er voldoende schaakmaterialen beschikbaar zijn voor alle aanwezigen.
 
 ## Functionaliteiten
 
 - Google-login via Supabase Auth
-- Persoonlijk profiel met bijnaam en niveau (`Beginner`, `Gevorderd` of `Expert`)
-- Overzicht van de komende vier zondagen om 11:00 uur
-- Aanmeldingen per speelmoment
-- Inventarisatie van meegebrachte schaakstukken
+- Persoonlijk profiel met bijnaam (maximaal 16 tekens) en niveau (`Beginner`, `Gevorderd` of `Expert`)
+- Wijzigen van bijnaam beperkt tot maximaal 3 keer per 24 uur
+- Accountgegevens aanpassen of account verwijderen en daarbij gegevens anonimiseren
+- Overzicht van de komende speelmomenten en de vorige zondag
+- Live updates van aanmeldingen, deelnemersinformatie en chat
+- Aanmelden en afmelden; inschrijving sluit vanaf het starttijdstip
+- Countdown tot het eerstvolgende speelmoment
+- Deelnemers gegroepeerd op niveau, met overzicht bij aanklikken of hover
+- Aangeven of je schaakstukken en/of een schaakklok meebrengt
+- Chat voor ingeschreven deelnemers rond het starttijdstip (vanaf 2 uur vooraf tot 30 minuten na aanvang)
+- Chat met vaste meldingen, waaronder aankomst, vertraging en afmelding; berichten hebben een cooldown van 10 minuten
+- Uitloggen en accountbeheer in het accountmenu
 - Automatische waarschuwing als er waarschijnlijk te weinig schaaksets zijn
 - Responsieve, donkere gebruikersinterface
 
@@ -72,7 +82,7 @@ Schaken buiten organiseren kan lastig zijn als niet bekend is wie aanwezig gaat 
    - voeg bij **Authorized redirect URLs** de URL van je lokale app toe, bijvoorbeeld `http://localhost:5173`;
    - voeg voor productie ook het definitieve domein van de app toe.
 
-5. Maak de database-tabellen en security policies aan door [`supabase/schema.sql`](supabase/schema.sql) uit te voeren in de Supabase SQL editor.
+5. Maak de database-tabellen en security policies aan door [`supabase/schema.sql`](supabase/schema.sql) uit te voeren in de Supabase SQL editor. Voer daarna ook de SQL-migraties uit de map [`supabase/migrations/`](supabase/migrations/) uit, in chronologische volgorde.
 
 6. Start de ontwikkelserver:
 
@@ -100,7 +110,8 @@ src/
 ├── App.tsx           # Applicatie-entry en algemene status
 └── main.tsx          # React/Vite-entrypoint
 supabase/
-└── schema.sql        # Tabellen, policies en database-trigger
+├── schema.sql        # Tabellen, policies en database-triggers
+└── migrations/       # Databasewijzigingen en uitbreidingen
 ```
 
 ## Bijdragen
