@@ -641,6 +641,13 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
     await initializeEvents()
   }
 
+  const sortedEvents = [...events].sort((a, b) => a.date.getTime() - b.date.getTime())
+  const previousSundayTime = getPreviousSunday().getTime()
+  const nextUpcomingEventId = sortedEvents.find((event) =>
+    event.date.getTime() !== previousSundayTime &&
+    getEventStart(event).getTime() >= now.getTime()
+  )?.id
+
   return (
     <div className="max-w-3xl mx-auto">
       <div className="flex justify-between items-center mb-6">
@@ -654,9 +661,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
 
       <div className="relative pl-10 space-y-4">
         <div className="absolute bottom-5 left-4 top-5 w-px bg-zinc-700" aria-hidden="true" />
-        {[...events]
-          .sort((a, b) => a.date.getTime() - b.date.getTime())
-          .map((event, index, sortedEvents) => {
+        {sortedEvents.map((event, index) => {
             const week = getIsoWeek(event.date)
             const previousWeek = index > 0 ? getIsoWeek(sortedEvents[index - 1].date) : null
             const showWeekMarker = previousWeek !== week
@@ -700,8 +705,8 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                 )}
                 <div className="absolute -left-[30px] top-7 h-3 w-3 rounded-full border-2 border-zinc-950 bg-green-600" aria-hidden="true" />
                 <Card className={isPreviousWeek ? 'border-zinc-800 bg-zinc-950 hover:border-zinc-700 transition-colors' : 'border-zinc-800 bg-zinc-900 hover:border-zinc-700 transition-colors'}>
-                  <CardHeader className={`relative pb-3 flex items-start justify-between gap-2 sm:gap-4 ${chatAvailable ? 'pr-28 sm:pr-32' : ''}`}>
-                    <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                  <CardHeader className={`relative pb-3 ${chatAvailable ? 'pr-28 sm:pr-32' : ''}`}>
+                    <div className="flex min-w-0 items-start gap-2 sm:gap-3">
                       <CalendarIcon className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 text-zinc-400" />
                       <div>
                         <h2 className="text-base sm:text-xl font-semibold leading-tight text-white">
@@ -713,22 +718,22 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                           - {event.time}
                         </h2>
                         {event.note && <p className="text-zinc-400 text-sm">{event.note}</p>}
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
-                          {isPreviousWeek && (
-                            <Badge variant="outline" className="border-zinc-600 bg-zinc-900 text-zinc-300">Vorige week</Badge>
-                          )}
-                          {index === 0 && !isPreviousWeek && (
-                            <Badge className="border-green-600/50 bg-green-950/70 px-2 py-0.5 text-xs text-green-300 sm:px-2.5 sm:py-1">
-                              {getCountdownLabel(event, now)}
-                            </Badge>
-                          )}
-                          {isPlayingNow && (
-                            <Badge className="border-green-600/50 bg-green-950/70 text-green-300">
-                              Nu aan het schaken{displayedPlayerCount != null ? ` · ${displayedPlayerCount} ${displayedPlayerCount === 1 ? 'speler' : 'spelers'}` : ''}
-                            </Badge>
-                          )}
-                        </div>
                       </div>
+                    </div>
+                    <div className="mt-2 ml-7 flex flex-wrap items-center gap-2">
+                      {isPreviousWeek && (
+                        <Badge variant="outline" className="border-zinc-600 bg-zinc-900 text-zinc-300">Vorige week</Badge>
+                      )}
+                      {nextUpcomingEventId === event.id && (
+                        <Badge className="border-green-600/50 bg-green-950/70 px-2 py-0.5 text-xs text-green-300 sm:px-2.5 sm:py-1">
+                          {getCountdownLabel(event, now)}
+                        </Badge>
+                      )}
+                      {isPlayingNow && (
+                        <Badge className="border-green-600/50 bg-green-950/70 text-green-300">
+                          Nu aan het schaken{displayedPlayerCount != null ? ` · ${displayedPlayerCount} ${displayedPlayerCount === 1 ? 'speler' : 'spelers'}` : ''}
+                        </Badge>
+                      )}
                     </div>
                     {chatAvailable && (
                       <Button
