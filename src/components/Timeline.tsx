@@ -4,6 +4,7 @@ import { Badge } from '@ui/badge'
 import {
   CalendarIcon,
   Cloud,
+  CloudDrizzle,
   CloudFog,
   CloudLightning,
   CloudRain,
@@ -221,7 +222,8 @@ const getWeatherIcon = (weatherCode?: number, hasRain = false): LucideIcon => {
   if (weatherCode != null) {
     if (weatherCode >= 95) return CloudLightning
     if ((weatherCode >= 71 && weatherCode <= 77) || (weatherCode >= 85 && weatherCode <= 86)) return Snowflake
-    if ((weatherCode >= 51 && weatherCode <= 67) || (weatherCode >= 80 && weatherCode <= 82) || hasRain) return CloudRain
+    if (weatherCode >= 51 && weatherCode <= 57) return CloudDrizzle
+    if ((weatherCode >= 61 && weatherCode <= 67) || (weatherCode >= 80 && weatherCode <= 82) || hasRain) return CloudRain
     if (weatherCode >= 45 && weatherCode <= 48) return CloudFog
   }
   if (weatherCode === 3) return Cloud
@@ -967,11 +969,17 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, se
               : likelyNoRain
                 ? weather.temperature != null ? `${Math.round(weather.temperature)} °C` : null
                 : [
-                    weather.isPast ? 'Neerslag gemeten' : rainExpected ? 'Neerslag verwacht' : weatherDescription,
+                    weatherDescription,
                     !weather.isPast && weatherProbability != null ? `${Math.round(weatherProbability)}% kans` : null,
                     weatherAmount,
                     weather.temperature != null ? `${Math.round(weather.temperature)} °C` : null,
                   ].filter(Boolean).join(' · ')
+            const chanceLabel = weather && !weather.isPast && weatherProbability != null
+              ? ` · ${Math.round(weatherProbability)}% kans`
+              : ''
+            const tempLabel = weather?.temperature != null
+              ? ` · ${Math.round(weather.temperature)} °C`
+              : ''
             const WeatherIcon = getWeatherIcon(averageWeatherCode, rainExpected)
             const showHourlyPrecipitationChart = weather != null && (
               weather.isPast
@@ -1058,12 +1066,9 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, se
                           >
                             <p className="mb-1 font-medium text-zinc-200">Weersverwachting 11:00–13:00</p>
                             <p className="text-zinc-300">
-                              {rainExpected
-                                ? `${weather?.isPast ? 'Neerslag gemeten' : 'Neerslag verwacht'}${weather && !weather.isPast && weatherProbability != null ? ` · ${Math.round(weatherProbability)}% kans` : ''}`
-                                : rainConcern
-                                  ? `${weatherDescription}${weather && !weather.isPast && weatherProbability != null ? ` · ${Math.round(weatherProbability)}% kans` : ''}`
-                                  : weatherDescription}
-                              {weather?.temperature != null ? ` · ${Math.round(weather.temperature)} °C` : ''}
+                              {weatherDescription}
+                              {rainExpected || rainConcern ? chanceLabel : ''}
+                              {tempLabel}
                             </p>
                             {showHourlyPrecipitationChart && (
                               <div className="mt-3">
