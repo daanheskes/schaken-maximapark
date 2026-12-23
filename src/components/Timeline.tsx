@@ -243,6 +243,25 @@ const getWeatherDescription = (weatherCode?: number): string => {
   return 'Bewolkt'
 }
 
+const getAverageWeatherCode = (weatherCodes: number[], fallback?: number): number | undefined => {
+  if (weatherCodes.length === 0) return fallback
+
+  const counts = new Map<number, number>()
+  weatherCodes.forEach((code) => counts.set(code, (counts.get(code) ?? 0) + 1))
+  const highestCount = Math.max(...counts.values())
+  const mostCommonCodes = [...counts.entries()]
+    .filter(([, count]) => count === highestCount)
+    .map(([code]) => code)
+  if (mostCommonCodes.length === 1) return mostCommonCodes[0]
+
+  const roundedAverage = Math.round(
+    weatherCodes.reduce((sum, code) => sum + code, 0) / weatherCodes.length
+  )
+  return mostCommonCodes.reduce((closest, code) =>
+    Math.abs(code - roundedAverage) < Math.abs(closest - roundedAverage) ? code : closest
+  )
+}
+
 export default function Timeline({ isAuthenticated, userId, profile, isAdmin, onRequireAuth, onOpenAccount }: TimelineProps): React.JSX.Element {
   const [events, setEvents] = useState<EventItem[]>([])
   const [weatherByEvent, setWeatherByEvent] = useState<Record<string, WeatherSummary | null>>({})
@@ -819,14 +838,21 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
             const weather = weatherByEvent[event.id]
             const weatherProbability = weather?.precipitationProbability
             const weatherPrecipitation = weather?.precipitation
-            const rainExpected = weather != null && weatherPrecipitation != null && weatherPrecipitation > 0.1
-            const rainConcern = rainExpected || (
+            const rainExpected = weather != null && (
+              weather.hourlyPrecipitation.some((amount) => amount > 0.1) ||
+              (weather.hourlyPrecipitation.length === 0 && weatherPrecipitation != null && weatherPrecipitation > 0.1)
+            )
+            const rainConcern = !rainExpected && (
               weather != null &&
               !weather.isPast &&
-              weatherProbability != null &&
-              weatherProbability >= 40
+              (
+                (weatherProbability != null && weatherProbability >= 50) ||
+                weather.hourlyPrecipitationProbability.some((probability) => probability >= 70)
+              )
             )
-            const likelyNoRain = weather != null && !rainConcern
+            const averageWeatherCode = getAverageWeatherCode(weather?.hourlyWeatherCodes ?? [], weather?.weatherCode)
+            const weatherDescription = getWeatherDescription(averageWeatherCode)
+            const likelyNoRain = weather != null && !rainExpected && !rainConcern
             const weatherAmount = weatherPrecipitation != null
               ? `${weatherPrecipitation.toFixed(1).replace('.', ',')} mm`
               : null
@@ -835,13 +861,12 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
               : likelyNoRain
                 ? weather.temperature != null ? `${Math.round(weather.temperature)} °C` : null
                 : [
-                    weather.isPast ? 'Neerslag gemeten' : rainExpected ? 'Neerslag verwacht' : 'Neerslag mogelijk',
+                    weather.isPast ? 'Neerslag gemeten' : rainExpected ? 'Neerslag verwacht' : weatherDescription,
                     !weather.isPast && weatherProbability != null ? `${Math.round(weatherProbability)}% kans` : null,
                     weatherAmount,
                     weather.temperature != null ? `${Math.round(weather.temperature)} °C` : null,
                   ].filter(Boolean).join(' · ')
-            const WeatherIcon = getWeatherIcon(weather?.weatherCode, rainConcern)
-            const weatherDescription = getWeatherDescription(weather?.weatherCode)
+            const WeatherIcon = getWeatherIcon(averageWeatherCode, rainExpected)
             const showHourlyPrecipitationChart = weather != null && (
               weather.isPast
                 ? weather.hourlyPrecipitation.some((amount) => amount > 0.1)
@@ -907,7 +932,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                             aria-expanded={weatherPopoverEventId === event.id}
                             aria-label={`Weersverwachting voor 11:00 tot 13:00: ${weatherDetails}`}
                             className={`flex items-center gap-1 rounded-md px-1.5 py-1 ${
-                              rainConcern ? 'text-sky-400' : 'text-zinc-400'
+                              rainExpected || rainConcern ? 'text-sky-400' : 'text-zinc-400'
                             } transition-colors hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 ${
                               weatherPopoverEventId === event.id ? 'bg-zinc-700/80 ring-1 ring-zinc-600' : ''
                             }`}
@@ -930,7 +955,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                               {rainExpected
                                 ? `${weather?.isPast ? 'Neerslag gemeten' : 'Neerslag verwacht'}${weather && !weather.isPast && weatherProbability != null ? ` · ${Math.round(weatherProbability)}% kans` : ''}`
                                 : rainConcern
-                                  ? `${weather?.isPast ? 'Neerslag gemeten' : 'Neerslag mogelijk'}${weather && !weather.isPast && weatherProbability != null ? ` · ${Math.round(weatherProbability)}% kans` : ''}`
+                                  ? `${weatherDescription}${weather && !weather.isPast && weatherProbability != null ? ` · ${Math.round(weatherProbability)}% kans` : ''}`
                                   : weatherDescription}
                               {weather?.temperature != null ? ` · ${Math.round(weather.temperature)} °C` : ''}
                             </p>
