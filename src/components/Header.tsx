@@ -72,7 +72,7 @@ export default function Header({ isAuthenticated, isAdmin, onSignIn, onSignOut, 
                     onEditAccount()
                   }}
                 >
-                  Naam/rating wijzigen
+                  Naam/niveau wijzigen
                 </button>
                 {isAdmin && (
                   <button

@@ -29,6 +29,15 @@ export interface EventItem {
   participants: Participant[]
 }
 
+export interface ChatMessage {
+  id: string
+  event_id: string
+  user_id: string | null
+  message: string
+  kind: 'preset' | 'withdrawal'
+  created_at: string
+}
+
 export interface SundaySlot {
   date: Date
   dayName: string
@@ -92,6 +101,13 @@ const getEventStart = (event: EventItem): Date => {
 const isRegistrationClosed = (event: EventItem, now: Date): boolean =>
   now.getTime() >= getEventStart(event).getTime()
 
+const isChatOpen = (event: EventItem, now: Date): boolean => {
+  const start = getEventStart(event).getTime()
+  return now.getTime() >= start - 2 * 60 * 60 * 1000 && now.getTime() <= start + 30 * 60 * 1000
+}
+
+const presetMessages = ['Ik ben er zeker bij!', 'Ik kom wat later...', 'Ik kom niet meer...']
+
 const getCountdownLabel = (event: EventItem, now: Date): string => {
   const eventStart = getEventStart(event)
   const sameDay =
@@ -152,11 +168,16 @@ const ratingDotClasses: Record<PlayerRating, string> = {
 
 export default function Timeline({ isAuthenticated, userId, profile, isAdmin, onRequireAuth, onOpenAccount }: TimelineProps): React.JSX.Element {
   const [events, setEvents] = useState<EventItem[]>([])
+  const testChatMode = new URLSearchParams(window.location.search).get('testchat') === '1'
   const [openParticipantDetails, setOpenParticipantDetails] = useState<Set<string>>(new Set())
   const [now, setNow] = useState(() => new Date())
   const [loadError, setLoadError] = useState<string | null>(null)
   const [adminEventId, setAdminEventId] = useState<string | null>(null)
   const [adminBusyUserId, setAdminBusyUserId] = useState<string | null>(null)
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([])
+  const [chatNames, setChatNames] = useState<Record<string, string>>({})
+  const [chatSelectedMessage, setChatSelectedMessage] = useState<Record<string, string>>({})
+  const [chatSendingEventId, setChatSendingEventId] = useState<string | null>(null)
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(new Date()), 60 * 1000)
@@ -250,6 +271,29 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
       } else {
         setLoadError(null)
       }
+
+      const { data: messages, error: messagesError } = await supabase
+        .from('event_chat_messages')
+        .select('id,event_id,user_id,message,kind,created_at')
+        .in('event_id', eventIds)
+        .order('created_at', { ascending: true })
+
+      if (messagesError) {
+        setLoadError('De chat kon niet worden geladen.')
+      } else {
+        const loadedMessages = (messages ?? []) as ChatMessage[]
+        setChatMessages(loadedMessages)
+        const chatUserIds = [...new Set(loadedMessages.map((message) => message.user_id).filter((id): id is string => Boolean(id)))]
+        if (chatUserIds.length > 0) {
+          const { data: chatProfiles } = await supabase
+            .from('profiles')
+            .select('id,nickname')
+            .in('id', chatUserIds)
+          setChatNames(Object.fromEntries((chatProfiles ?? []).map((item) => [item.id, getSafeDisplayName(item.nickname)])))
+        } else {
+          setChatNames({})
+        }
+      }
     }
 
     setEvents(initialEvents)
@@ -277,6 +321,11 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'registrations' },
+        () => void initializeEvents()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'event_chat_messages' },
         () => void initializeEvents()
       )
       .subscribe()
@@ -397,6 +446,33 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
     await initializeEvents()
   }
 
+  const sendChatMessage = async (eventId: string): Promise<void> => {
+    const message = chatSelectedMessage[eventId]
+    if (!supabase || !isAuthenticated || !message) return
+    setChatSendingEventId(eventId)
+    const { error } = testChatMode
+      ? await supabase.rpc('post_event_chat_message', {
+          p_event_id: eventId,
+          p_message: message,
+          p_test: true,
+        })
+      : await supabase.rpc('post_event_chat_message', {
+          p_event_id: eventId,
+          p_message: message,
+        })
+    setChatSendingEventId(null)
+    if (error) {
+      setLoadError(`Bericht plaatsen mislukt: ${error.message}`)
+      return
+    }
+    setChatSelectedMessage((current) => ({ ...current, [eventId]: '' }))
+    if (message === 'Ik kom niet meer...') {
+      await initializeEvents()
+      return
+    }
+    await initializeEvents()
+  }
+
   return (
     <div className="max-w-3xl mx-auto">
       <div className="flex justify-between items-center mb-6">
@@ -424,6 +500,17 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
             const minutesNow = now.getHours() * 60 + now.getMinutes()
             const isPlayingNow = isOnEventDay && minutesNow >= 11 * 60 && minutesNow <= 13 * 60 && event.participants.length > 0
             const registrationClosed = isRegistrationClosed(event, now)
+            const previousSunday = getPreviousSunday()
+            const testChatEvent = events
+              .filter((item) => item.date.getTime() !== previousSunday.getTime())
+              .sort((a, b) => a.date.getTime() - b.date.getTime())[0]
+            const chatOpen = isChatOpen(event, now) || (testChatMode && testChatEvent?.id === event.id)
+            const ownLatestChat = chatMessages
+              .filter((message) => message.event_id === event.id && message.user_id === userId && message.kind === 'preset')
+              .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+            const cooldownSeconds = ownLatestChat
+              ? Math.max(0, Math.ceil((new Date(ownLatestChat.created_at).getTime() + 10 * 60 * 1000 - now.getTime()) / 1000))
+              : 0
 
             return (
               <div key={event.id} className={`relative ${isPreviousWeek ? 'opacity-75' : ''}`}>
@@ -472,7 +559,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                         variant="outline"
                         className="mb-3 text-zinc-500 border-zinc-700 bg-transparent px-3 py-1 text-sm"
                       >
-                        Nog geen inschrijvingen
+                        {isPreviousWeek ? 'Geen inschrijvingen' : 'Nog geen inschrijvingen'}
                       </Badge>
                     ) : (() => {
                       const groups: PlayerRating[] = ['Beginner', 'Gevorderd', 'Expert']
@@ -597,7 +684,9 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                         type="button"
                         onClick={() => void toggleRegistration(event.id)}
                         disabled={registrationClosed && !event.participants.some((participant) => participant.id === userId)}
-                        className={`font-[700] ${event.participants.some((participant) => participant.id === userId)
+                        className={`font-[700] ${registrationClosed && !event.participants.some((participant) => participant.id === userId)
+                          ? 'border border-zinc-700 bg-zinc-900 text-zinc-500'
+                          : event.participants.some((participant) => participant.id === userId)
                           ? 'bg-red-600 hover:bg-red-700 text-white'
                           : 'bg-green-600 hover:bg-green-700 text-white'}`}
                       >
@@ -617,13 +706,55 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                         </label>
                       )}
                     </div>
+                    {chatOpen && (
+                      <div className="mt-5 rounded-md border border-zinc-800 bg-zinc-950 p-3">
+                        <h3 className="mb-2 text-sm font-semibold text-zinc-200">Chat voor dit speelmoment</h3>
+                        <div className="mb-3 max-h-40 space-y-1 overflow-y-auto">
+                          {chatMessages.filter((message) => message.event_id === event.id && message.message !== 'Ik kom niet meer...').map((message) => (
+                            <p key={message.id} className={message.kind === 'withdrawal' ? 'text-sm italic text-amber-300' : 'text-sm text-zinc-300'}>
+                              {message.kind === 'preset'
+                                ? `${chatNames[message.user_id ?? ''] ?? 'Speler'}: ${message.message}`
+                                : message.message}
+                            </p>
+                          ))}
+                          {chatMessages.filter((message) => message.event_id === event.id).length === 0 && (
+                            <p className="text-sm text-zinc-500">Nog geen berichten.</p>
+                          )}
+                        </div>
+                        {isAuthenticated ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <select
+                              value={chatSelectedMessage[event.id] ?? ''}
+                              disabled={cooldownSeconds > 0 || chatSendingEventId === event.id}
+                              onChange={(changeEvent) => setChatSelectedMessage((current) => ({ ...current, [event.id]: changeEvent.target.value }))}
+                              className="min-w-52 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white disabled:text-zinc-500"
+                            >
+                              <option value="">Kies een bericht...</option>
+                              {presetMessages.map((message) => <option key={message} value={message}>{message}</option>)}
+                            </select>
+                            <Button
+                              onClick={() => void sendChatMessage(event.id)}
+                              disabled={!chatSelectedMessage[event.id] || cooldownSeconds > 0 || chatSendingEventId === event.id}
+                              className="bg-green-700 hover:bg-green-600"
+                            >
+                              Versturen
+                            </Button>
+                            {cooldownSeconds > 0 && (
+                              <span className="text-xs text-zinc-400">
+                                Opnieuw plaatsen over {Math.floor(cooldownSeconds / 60)}:{String(cooldownSeconds % 60).padStart(2, '0')}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-zinc-500">Log in om een bericht te plaatsen.</p>
+                        )}
+                      </div>
+                    )}
                     {isAdmin && (
-                      <div className="mt-4 border-t border-zinc-800 pt-3">
-                        <Button variant="outline" onClick={() => setAdminEventId(adminEventId === event.id ? null : event.id)}>
-                          Beheer dit speelmoment
-                        </Button>
+                      <div className="relative mt-4 flex justify-end">
+                        <Button variant="outline" onClick={() => setAdminEventId(adminEventId === event.id ? null : event.id)}>Beheer</Button>
                         {adminEventId === event.id && (
-                          <div className="mt-3 grid gap-2">
+                          <div className="absolute bottom-full right-0 z-40 mb-2 grid w-full gap-2 rounded-md border border-zinc-700 bg-zinc-950 p-3 shadow-xl">
                             {event.participants.map((participant) => (
                               <div key={participant.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800 p-2">
                                 <label className="flex items-center gap-2 text-sm text-zinc-300">

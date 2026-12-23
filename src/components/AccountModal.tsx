@@ -47,6 +47,10 @@ export default function AccountModal({ open, mode, userId, onClose, onSaved, onD
 
   const save = async (): Promise<void> => {
     if (!supabase || !userId || !nickname.trim()) return
+    if (Array.from(nickname.trim()).length > 16) {
+      setSaveError('Je weergavenaam mag maximaal 16 tekens bevatten.')
+      return
+    }
     if (containsInappropriateName(nickname)) {
       setSaveError('Deze naam bevat ongepaste scheld- of seksueel getinte taal. Als je gekozen naam ongepast is, kan je account worden verwijderd.')
       return
@@ -92,7 +96,12 @@ export default function AccountModal({ open, mode, userId, onClose, onSaved, onD
             <>
               <label className="grid gap-1.5 text-sm text-zinc-300">
                 Getoonde naam
-                <input value={nickname} onChange={(event) => setNickname(event.target.value)} className="h-10 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-white" />
+                <input
+                  value={nickname}
+                  maxLength={16}
+                  onChange={(event) => setNickname(Array.from(event.target.value).slice(0, 16).join(''))}
+                  className="h-10 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-white"
+                />
               </label>
               <label className="grid gap-1.5 text-sm text-zinc-300">
                 Niveau

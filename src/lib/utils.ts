@@ -71,5 +71,5 @@ export function containsInappropriateName(name: string): boolean {
 export function getSafeDisplayName(name?: string | null): string {
   const trimmed = name?.trim()
   if (!trimmed || containsInappropriateName(trimmed)) return 'Speler'
-  return trimmed
+  return Array.from(trimmed).slice(0, 16).join('')
 }
