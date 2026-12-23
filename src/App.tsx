@@ -12,12 +12,74 @@ interface Profile {
 
 const pendingRegistrationKey = 'pending-event-registration'
 
+interface MomentRoute {
+  eventId: string
+  time: string
+}
+
+function getMomentRoute(): MomentRoute | null {
+  const match = window.location.pathname.match(/^\/moment\/([^/]+)\/?$/)
+  if (!match) return null
+
+  try {
+    const value = decodeURIComponent(match[1])
+    const datedTimeMatch = /^event-(\d{2})-(\d{2})-(\d{4})-(\d{2})(\d{2})$/.exec(value)
+    if (datedTimeMatch) {
+      const [, day, month, year, hour, minute] = datedTimeMatch
+      return { eventId: `event-${year}-${month}-${day}`, time: `${hour}:${minute}` }
+    }
+    if (/^event-\d{4}-\d{2}-\d{2}$/.test(value)) return { eventId: value, time: '11:00' }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return { eventId: `event-${value}`, time: '11:00' }
+  } catch {
+    return null
+  }
+  return null
+}
+
+function formatMomentBreadcrumb(eventId: string, time: string): string {
+  const match = /^event-(\d{4})-(\d{2})-(\d{2})$/.exec(eventId)
+  if (!match) return 'Speelmoment'
+  const [, year, month, day] = match
+  const date = new Date(Number(year), Number(month) - 1, Number(day))
+  if (Number.isNaN(date.getTime())) return 'Speelmoment'
+  const weekday = date.toLocaleDateString('nl-NL', { weekday: 'short' }).replace('.', '').toLowerCase()
+  const dateLabel = date.toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' })
+  return `${weekday} ${dateLabel} - ${time}`
+}
+
+function getPreviousSunday(): Date {
+  const today = new Date()
+  const previous = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  const daysSinceSunday = previous.getDay() === 0 ? 7 : previous.getDay()
+  previous.setDate(previous.getDate() - daysSinceSunday)
+  return previous
+}
+
+function getMomentDate(eventId: string): Date | null {
+  const match = /^event-(\d{4})-(\d{2})-(\d{2})$/.exec(eventId)
+  if (!match) return null
+  const [, year, month, day] = match
+  return new Date(Number(year), Number(month) - 1, Number(day))
+}
+
 function App() {
   const [userId, setUserId] = useState<string | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [accountMode, setAccountMode] = useState<'edit' | 'delete' | null>(null)
   const [isAdmin, setIsAdmin] = useState(false)
   const [adminOpen, setAdminOpen] = useState(false)
+  const [momentRoute, setMomentRoute] = useState<MomentRoute | null>(() => getMomentRoute())
+  const selectedEventId = momentRoute?.eventId ?? null
+  const momentDate = selectedEventId ? getMomentDate(selectedEventId) : null
+  const previousSunday = getPreviousSunday()
+  const momentIsTooOld = momentDate !== null &&
+    momentDate.getTime() < new Date(previousSunday.getFullYear(), previousSunday.getMonth(), previousSunday.getDate()).getTime()
+
+  useEffect(() => {
+    const updateRoute = (): void => setMomentRoute(getMomentRoute())
+    window.addEventListener('popstate', updateRoute)
+    return () => window.removeEventListener('popstate', updateRoute)
+  }, [])
 
   useEffect(() => {
     if (!supabase) return
@@ -97,14 +159,40 @@ function App() {
         onOpenAdmin={() => setAdminOpen(true)}
       />
       <main className="container mx-auto flex-1 px-4 py-8">
-        <Timeline
-          isAuthenticated={Boolean(userId)}
-          userId={userId}
-          profile={profile}
-          isAdmin={isAdmin}
-          onRequireAuth={(eventId) => void signInWithGoogle(eventId)}
-          onOpenAccount={() => setAccountMode('edit')}
-        />
+        {selectedEventId && (
+          <nav aria-label="Breadcrumb" className="mx-auto mb-5 max-w-3xl text-sm text-zinc-400">
+            <ol className="flex items-center gap-2">
+              <li><a className="hover:text-zinc-100" href="/">Alle speelmomenten</a></li>
+              <li aria-hidden="true">/</li>
+              <li className="text-zinc-200" aria-current="page">{formatMomentBreadcrumb(selectedEventId, momentRoute?.time ?? '11:00')}</li>
+            </ol>
+          </nav>
+        )}
+        {momentIsTooOld ? (
+          <section className="mx-auto max-w-3xl rounded-lg border border-zinc-800 bg-zinc-900 p-6 text-center">
+            <h1 className="text-xl font-bold text-white">Dit speelmoment is niet meer beschikbaar</h1>
+            <p className="mt-2 text-zinc-400">
+              Sorry, dit speelmoment is te lang geleden en de data is niet meer beschikbaar.
+            </p>
+            <a
+              href="/"
+              className="mt-5 inline-flex rounded-md bg-green-600 px-4 py-2 font-semibold text-white hover:bg-green-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500"
+            >
+              Naar de huidige speelmomenten
+            </a>
+          </section>
+        ) : (
+          <Timeline
+            isAuthenticated={Boolean(userId)}
+            userId={userId}
+            profile={profile}
+            isAdmin={isAdmin}
+            selectedEventId={selectedEventId}
+            selectedEventTime={momentRoute?.time ?? null}
+            onRequireAuth={(eventId) => void signInWithGoogle(eventId)}
+            onOpenAccount={() => setAccountMode('edit')}
+          />
+        )}
       </main>
       <footer className="border-t border-zinc-800 px-4 py-6 text-center text-sm text-zinc-400">
         <a

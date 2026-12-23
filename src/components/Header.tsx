@@ -45,13 +45,15 @@ export default function Header({ isAuthenticated, isAdmin, onSignIn, onSignOut, 
   return (
     <header className="sticky top-0 z-50 border-b border-zinc-800 bg-zinc-950/80 backdrop-blur">
       <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-2 lg:px-0">
-        <div
-          className="flex flex-col text-lg sm:text-xl font-bold text-white"
+        <a
+          href="/"
+          aria-label="Naar de homepage"
+          className="flex flex-col rounded-sm text-lg sm:text-xl font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600"
           style={{ lineHeight: '1.5rem' }}
         >
           <span>Schaken</span>
           <span className="text-zinc-400">Máximapark</span>
-        </div>
+        </a>
         
         {isAuthenticated ? (
           <div ref={accountMenuRef} className="relative">

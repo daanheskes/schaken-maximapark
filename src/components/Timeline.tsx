@@ -8,7 +8,8 @@ import {
   CloudLightning,
   CloudRain,
   CloudSun,
-  MessageCircle,
+  MessagesCircle,
+  Share2,
   Snowflake,
   Sun,
   type LucideIcon,
@@ -75,6 +76,8 @@ export interface TimelineProps {
   userId: string | null
   profile: { nickname: string; rating: 'Beginner' | 'Gevorderd' | 'Expert' } | null
   isAdmin: boolean
+  selectedEventId?: string | null
+  selectedEventTime?: string | null
   onRequireAuth: (eventId: string) => void
   onOpenAccount: () => void
 }
@@ -262,12 +265,13 @@ const getAverageWeatherCode = (weatherCodes: number[], fallback?: number): numbe
   )
 }
 
-export default function Timeline({ isAuthenticated, userId, profile, isAdmin, onRequireAuth, onOpenAccount }: TimelineProps): React.JSX.Element {
+export default function Timeline({ isAuthenticated, userId, profile, isAdmin, selectedEventId = null, selectedEventTime = null, onRequireAuth, onOpenAccount }: TimelineProps): React.JSX.Element {
   const [events, setEvents] = useState<EventItem[]>([])
   const [weatherByEvent, setWeatherByEvent] = useState<Record<string, WeatherSummary | null>>({})
   const [openParticipantDetails, setOpenParticipantDetails] = useState<Set<string>>(new Set())
   const [now, setNow] = useState(() => new Date())
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [eventsInitialized, setEventsInitialized] = useState(false)
   const [adminEventId, setAdminEventId] = useState<string | null>(null)
   const [adminBusyUserId, setAdminBusyUserId] = useState<string | null>(null)
   const [eventManualCounts, setEventManualCounts] = useState<Record<string, string>>({})
@@ -282,10 +286,81 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
   const [weatherPopoverEventId, setWeatherPopoverEventId] = useState<string | null>(null)
   const [weatherPopoverHoveredEventId, setWeatherPopoverHoveredEventId] = useState<string | null>(null)
   const [weatherPopoverDismissedEventId, setWeatherPopoverDismissedEventId] = useState<string | null>(null)
+  const [copiedEventId, setCopiedEventId] = useState<string | null>(null)
   const chatScrollRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const initializeRequestRef = useRef(0)
   const pendingPiecesRef = useRef(new Map<string, boolean>())
   const pendingClocksRef = useRef(new Map<string, boolean>())
+  const copiedFeedbackTimerRef = useRef<number | null>(null)
+
+  useEffect(() => () => {
+    if (copiedFeedbackTimerRef.current !== null) window.clearTimeout(copiedFeedbackTimerRef.current)
+  }, [])
+
+  const showCopiedFeedback = (eventId: string): void => {
+    if (copiedFeedbackTimerRef.current !== null) window.clearTimeout(copiedFeedbackTimerRef.current)
+    setCopiedEventId(eventId)
+    copiedFeedbackTimerRef.current = window.setTimeout(() => {
+      setCopiedEventId(null)
+      copiedFeedbackTimerRef.current = null
+    }, 3000)
+  }
+
+  const copyText = async (text: string): Promise<void> => {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return
+    }
+
+    const textarea = document.createElement('textarea')
+    textarea.value = text
+    textarea.style.position = 'fixed'
+    textarea.style.opacity = '0'
+    document.body.appendChild(textarea)
+    textarea.select()
+    const copied = document.execCommand('copy')
+    textarea.remove()
+    if (!copied) throw new Error('Clipboard copy failed')
+  }
+
+  const shareEvent = async (event: EventItem): Promise<void> => {
+    const day = String(event.date.getDate()).padStart(2, '0')
+    const month = String(event.date.getMonth() + 1).padStart(2, '0')
+    const year = event.date.getFullYear()
+    const time = event.time.replace(':', '')
+    const slug = `event-${day}-${month}-${year}-${time}`
+    const url = new URL(`/moment/${encodeURIComponent(slug)}`, window.location.origin)
+    const dateText = event.date.toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })
+    const text = `Kom je ook gezellig schaken in het Máximapark op ${dateText} om ${event.time}?`
+    const clipboardText = `${text}\n${url.toString()}`
+    const shareData = {
+      title: `Speelmoment ${event.date.toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' })}`,
+      text,
+      url: url.toString(),
+    }
+
+    const isTouchDevice = window.matchMedia('(pointer: coarse)').matches
+    try {
+      if (isTouchDevice && typeof navigator.share === 'function') {
+        await navigator.share(shareData)
+        return
+      }
+      await copyText(clipboardText)
+      showCopiedFeedback(event.id)
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      if (isTouchDevice && typeof navigator.share === 'function') {
+        try {
+          await copyText(clipboardText)
+          showCopiedFeedback(event.id)
+          return
+        } catch {
+          // Clipboard fallback below uses the standard load error.
+        }
+      }
+      setLoadError('Delen is niet gelukt.')
+    }
+  }
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(new Date()), 1000)
@@ -411,7 +486,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
     const requestId = ++initializeRequestRef.current
     const upcoming = getNextSundays(4)
     const previousSunday = getPreviousSunday()
-    const initialEvents: EventItem[] = [
+    let initialEvents: EventItem[] = [
       {
         id: `event-${previousSunday.getFullYear()}-${String(previousSunday.getMonth() + 1).padStart(2, '0')}-${String(previousSunday.getDate()).padStart(2, '0')}`,
         date: previousSunday,
@@ -427,6 +502,30 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
         participants: [],
       })),
     ]
+    if (selectedEventId) {
+      const dateMatch = /^event-(\d{4})-(\d{2})-(\d{2})$/.exec(selectedEventId)
+      if (dateMatch) {
+        const [, year, month, day] = dateMatch
+        const targetDate = new Date(Number(year), Number(month) - 1, Number(day))
+        if (
+          targetDate.getFullYear() === Number(year) &&
+          targetDate.getMonth() === Number(month) - 1 &&
+          targetDate.getDate() === Number(day) &&
+          !initialEvents.some((event) => event.id === selectedEventId)
+        ) {
+          initialEvents.push({
+            id: selectedEventId,
+            date: targetDate,
+            time: selectedEventTime ?? '11:00',
+            note: '',
+            participants: [],
+          })
+        }
+      }
+      initialEvents = initialEvents
+        .filter((event) => event.id === selectedEventId)
+        .map((event) => ({ ...event, time: selectedEventTime ?? event.time }))
+    }
     if (supabase) {
       const eventIds = initialEvents.map((event) => event.id)
       const { data: eventSettings } = await supabase
@@ -447,6 +546,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
       if (registrationsError) {
         setLoadError('Aanmeldingen konden niet worden geladen. Controleer de Supabase-configuratie en databasepolicies.')
         setEvents(initialEvents)
+        setEventsInitialized(true)
         return
       }
 
@@ -538,8 +638,9 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
     })
 
     setEvents(initialEvents)
+    setEventsInitialized(true)
     setEventManualCounts(Object.fromEntries(initialEvents.map((event) => [event.id, event.manualPlayerCount == null ? '' : String(event.manualPlayerCount)])))
-  }, [isAdmin])
+  }, [isAdmin, selectedEventId, selectedEventTime])
 
   useEffect(() => {
     void initializeEvents()
@@ -805,15 +906,20 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
   return (
     <div className="mx-auto w-full min-w-0 max-w-3xl">
       <div className="flex justify-between items-center mb-6">
-      <h1 className="text-2xl sm:text-3xl font-bold text-white">Aankomende Speelmomenten</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold text-white">{selectedEventId ? 'Speelmoment' : 'Aankomende Speelmomenten'}</h1>
       </div>
       {loadError && (
         <div role="alert" className="mb-4 rounded-md border border-red-800 bg-red-950 px-3 py-2 text-sm text-red-200">
           {loadError}
         </div>
       )}
+      {selectedEventId && eventsInitialized && events.length === 0 && (
+        <div className="rounded-md border border-zinc-800 bg-zinc-900 p-4 text-zinc-300">
+          Dit speelmoment kon niet worden gevonden.
+        </div>
+      )}
 
-      <div className="relative pl-10 space-y-4">
+      {(!selectedEventId || events.length > 0) && <div className="relative pl-10 space-y-4">
         <div className="absolute bottom-5 left-4 top-5 w-px bg-zinc-700" aria-hidden="true" />
         {sortedEvents.map((event, index) => {
             const week = getIsoWeek(event.date)
@@ -897,7 +1003,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                   className={`absolute -left-[30px] top-7 h-3 w-3 rounded-full border-2 border-zinc-950 opacity-100 ${isPreviousWeek ? 'bg-zinc-500' : 'bg-green-600'}`}
                   aria-hidden="true"
                 />
-                <Card className={`relative ${weatherPopoverEventId === event.id ? 'z-[100]' : 'z-0'} hover:z-[100] focus-within:z-[100] ${isPreviousWeek ? 'border-zinc-800 bg-zinc-950 opacity-75 hover:border-zinc-700 transition-colors' : 'border-zinc-800 bg-zinc-900 hover:border-zinc-700 transition-colors'}`}>
+                <Card id={`event-${event.id}`} className={`relative ${weatherPopoverEventId === event.id ? 'z-[100]' : 'z-0'} hover:z-[100] focus-within:z-[100] ${isPreviousWeek ? 'border-zinc-800 bg-zinc-950 opacity-75 hover:border-zinc-700 transition-colors' : 'border-zinc-800 bg-zinc-900 hover:border-zinc-700 transition-colors'}`}>
                   <CardHeader className={`relative pb-3 ${chatAvailable ? 'pr-28 sm:pr-32' : ''}`}>
                     <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                       {weatherDetails != null ? (
@@ -1030,7 +1136,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                         className="absolute right-6 top-3 gap-1.5 border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white"
                       >
                         <span>Chat</span>
-                        <MessageCircle className="h-4 w-4" />
+                        <MessagesCircle className="h-4 w-4" />
                       </Button>
                     )}
                   </CardHeader>
@@ -1221,17 +1327,28 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                         </>
                       )}
                       {!(registrationClosed && !isEventParticipant) && (
-                        <Button
-                          type="button"
-                          onClick={() => void toggleRegistration(event.id)}
-                          className={`mt-2 font-[700] ${isEventParticipant
-                            ? 'bg-red-600 hover:bg-red-700 text-white'
-                            : 'bg-green-600 hover:bg-green-700 text-white'}`}
-                        >
-                          {isEventParticipant
-                            ? 'Uitschrijven'
-                            : 'Inschrijven'}
-                        </Button>
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <Button
+                            type="button"
+                            onClick={() => void toggleRegistration(event.id)}
+                            className={`font-[700] ${isEventParticipant
+                              ? 'bg-red-600 hover:bg-red-700 text-white'
+                              : 'bg-green-600 hover:bg-green-700 text-white'}`}
+                          >
+                            {isEventParticipant
+                              ? 'Uitschrijven'
+                              : 'Inschrijven'}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => void shareEvent(event)}
+                            className="gap-2"
+                          >
+                            {copiedEventId === event.id ? 'Gekopieerd naar klembord' : 'Delen'}
+                            <Share2 className="h-4 w-4" />
+                          </Button>
+                        </div>
                       )}
                       </div>
                     )}
@@ -1328,6 +1445,10 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                         <Button variant="outline" onClick={() => setAdminEventId(adminEventId === event.id ? null : event.id)}>Beheer</Button>
                         {adminEventId === event.id && (
                           <div className="absolute bottom-full right-0 z-40 mb-2 grid w-full gap-2 rounded-md border border-zinc-700 bg-zinc-950 p-3 shadow-xl">
+                            <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
+                              <h3 className="font-semibold text-white">Beheerpaneel</h3>
+                              <Button variant="ghost" onClick={() => setAdminEventId(null)}>Sluiten</Button>
+                            </div>
                             <div className="flex flex-wrap items-end gap-2 border-b border-zinc-800 pb-3">
                               <label className="grid gap-1 text-xs text-zinc-400">
                                 Handmatig aantal spelers
@@ -1397,7 +1518,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
               </div>
             )
           })}
-      </div>
+      </div>}
     </div>
   )
 }
