@@ -20,6 +20,7 @@ export interface Participant {
   rating?: string
   org?: string
   hasPieces: boolean
+  hasClock: boolean
   attended?: boolean
 }
 
@@ -260,7 +261,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
       const eventIds = initialEvents.map((event) => event.id)
       const { data: registrations, error: registrationsError } = await supabase
         .from('registrations')
-        .select('event_id,user_id,has_pieces,attended')
+        .select('event_id,user_id,has_pieces,has_clock,attended')
         .in('event_id', eventIds)
 
       if (registrationsError) {
@@ -301,6 +302,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                 isRegistered: true,
                 rating: participantProfile?.rating,
                 hasPieces: registration.has_pieces,
+                hasClock: registration.has_clock ?? false,
                 attended: registration.attended,
               }
             })
@@ -408,7 +410,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
 
     const { error } = await supabase
       .from('registrations')
-      .upsert({ event_id: eventId, user_id: userId, has_pieces: false }, { onConflict: 'event_id,user_id' })
+      .upsert({ event_id: eventId, user_id: userId, has_pieces: false, has_clock: false }, { onConflict: 'event_id,user_id' })
     if (error) {
       setLoadError('Inschrijven is mislukt. Controleer of je bent ingelogd en of de Supabase-databasepolicies juist zijn.')
       return
@@ -428,6 +430,23 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
 
     if (error) {
       setLoadError('Het aangeven van schaakstukken is mislukt.')
+      return
+    }
+    setLoadError(null)
+    await initializeEvents()
+  }
+
+  const updateClockForRegistration = async (eventId: string, hasClock: boolean): Promise<void> => {
+    if (!isAuthenticated || !userId || !supabase) return
+
+    const { error } = await supabase
+      .from('registrations')
+      .update({ has_clock: hasClock })
+      .eq('event_id', eventId)
+      .eq('user_id', userId)
+
+    if (error) {
+      setLoadError('Het aangeven van een schaakklok is mislukt.')
       return
     }
     setLoadError(null)
@@ -622,6 +641,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                       const groups: PlayerRating[] = ['Beginner', 'Gevorderd', 'Expert']
                       const chessSets = event.participants.filter((participant) => participant.hasPieces).length
                       const chessCapacity = chessSets * 2
+                      const chessClocks = event.participants.filter((participant) => participant.hasClock).length
                       const hasEnoughChessPieces = chessCapacity >= event.participants.length
                       const missingChessSlots = Math.max(0, event.participants.length - chessCapacity)
                       const missingChessSets = Math.ceil(missingChessSlots / 2)
@@ -695,6 +715,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                                 ? 'Voldoende schaakstukken'
                                 : `Te weinig schaakstukken · nog ${missingChessSets} ${missingChessSets === 1 ? 'set' : 'sets'} nodig`}
                               {' · '}{chessSets} {chessSets === 1 ? 'set' : 'sets'} ({chessCapacity} spelers)
+                              {` · ${chessClocks} ${chessClocks === 1 ? 'klok' : 'klokken'}`}
                             </div>
                             <div className="flex gap-4 flex-wrap">
                               {groups.map((rating) => {
@@ -736,7 +757,29 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                       )
                     })()}
 
-                    <div className="mt-4 flex flex-wrap items-center gap-4">
+                    <div className="mt-4 flex flex-col items-start gap-3">
+                      {event.participants.some((participant) => participant.id === userId) && (
+                        <>
+                          <div className="flex items-center gap-2 text-sm text-zinc-300">
+                            <Switch
+                              id={`pieces-${event.id}`}
+                              aria-label="Ik neem schaakstukken mee"
+                              checked={event.participants.find((participant) => participant.id === userId)?.hasPieces ?? false}
+                              onCheckedChange={(checked) => void updatePiecesForRegistration(event.id, checked)}
+                            />
+                            <label htmlFor={`pieces-${event.id}`} className="cursor-pointer">Ik neem schaakstukken mee</label>
+                          </div>
+                          <div className="flex items-center gap-2 text-sm text-zinc-300">
+                          <Switch
+                            id={`clock-${event.id}`}
+                            aria-label="Ik neem een schaakklok mee"
+                            checked={event.participants.find((participant) => participant.id === userId)?.hasClock ?? false}
+                            onCheckedChange={(checked) => void updateClockForRegistration(event.id, checked)}
+                          />
+                            <label htmlFor={`clock-${event.id}`} className="cursor-pointer">Ik neem een schaakklok mee</label>
+                          </div>
+                        </>
+                      )}
                       <Button
                         type="button"
                         onClick={() => void toggleRegistration(event.id)}
@@ -751,16 +794,6 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                           ? 'Uitschrijven'
                           : registrationClosed ? 'Inschrijven gesloten' : 'Inschrijven'}
                       </Button>
-                      {event.participants.some((participant) => participant.id === userId) && (
-                        <label className="flex items-center gap-2 text-sm text-zinc-300">
-                          <Switch
-                            aria-label="Ik neem schaakstukken mee"
-                            checked={event.participants.find((participant) => participant.id === userId)?.hasPieces ?? false}
-                            onCheckedChange={(checked) => void updatePiecesForRegistration(event.id, checked)}
-                          />
-                          Ik neem schaakstukken mee
-                        </label>
-                      )}
                     </div>
                     {chatAvailable && chatExpanded[event.id] && (
                       <div

@@ -6,5 +6,6 @@ profiles,updated_at,timestamptz,no,now(),
 registrations,event_id,text,no,part of primary key,
 registrations,user_id,uuid,no,part of primary key,auth.users(id) ON DELETE CASCADE
 registrations,has_pieces,boolean,no,false,
+registrations,has_clock,boolean,no,false,
 registrations,attended,boolean,no,false,
 registrations,created_at,timestamptz,no,now(),

@@ -277,6 +277,7 @@ create table if not exists public.registrations (
   event_id text not null,
   user_id uuid not null references auth.users(id) on delete cascade,
   has_pieces boolean not null default false,
+  has_clock boolean not null default false,
   attended boolean not null default false,
   created_at timestamptz not null default now(),
   primary key (event_id, user_id)

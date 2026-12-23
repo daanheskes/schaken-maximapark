@@ -1,1 +1,1 @@
-event_id,user_id,has_pieces,created_at
+event_id,user_id,has_pieces,has_clock,created_at
