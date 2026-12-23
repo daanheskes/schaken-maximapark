@@ -1,8 +1,8 @@
 import { Card, CardContent, CardHeader } from '@ui/card'
 import { Button } from '@ui/button'
 import { Badge } from '@ui/badge'
-import { CalendarIcon } from 'lucide-react'
-import React, { useState, useEffect, useCallback } from 'react'
+import { CalendarIcon, MessageCircle } from 'lucide-react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
 import { getSafeDisplayName } from '@/lib/utils'
 
@@ -191,11 +191,21 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
   const [chatSelectedMessage, setChatSelectedMessage] = useState<Record<string, string>>({})
   const [chatSendingEventId, setChatSendingEventId] = useState<string | null>(null)
   const [chatCooldownUntil, setChatCooldownUntil] = useState<Record<string, number>>({})
+  const [chatExpanded, setChatExpanded] = useState<Record<string, boolean>>({})
+  const chatScrollRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(new Date()), 1000)
     return () => window.clearInterval(interval)
   }, [])
+
+  useEffect(() => {
+    Object.entries(chatExpanded).forEach(([eventId, isExpanded]) => {
+      if (!isExpanded) return
+      const chat = chatScrollRefs.current[eventId]
+      if (chat) chat.scrollTop = chat.scrollHeight
+    })
+  }, [chatExpanded, chatMessages])
 
   const toggleParticipantDetails = (eventId: string): void => {
     setOpenParticipantDetails((previous) => {
@@ -530,7 +540,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
               .filter((item) => item.date.getTime() !== previousSunday.getTime())
               .sort((a, b) => a.date.getTime() - b.date.getTime())[0]
             const isEventParticipant = event.participants.some((participant) => participant.id === userId)
-            const chatOpen = isEventParticipant && (isChatOpen(event, now) || (testChatMode && testChatEvent?.id === event.id))
+            const chatAvailable = isEventParticipant && (isChatOpen(event, now) || (testChatMode && testChatEvent?.id === event.id))
             const ownLatestChat = chatMessages
               .filter((message) => message.event_id === event.id && message.user_id === userId && message.kind === 'preset')
               .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
@@ -569,16 +579,29 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                         {event.note && <p className="text-zinc-400 text-sm">{event.note}</p>}
                       </div>
                     </div>
-                    {index === 0 && !isPreviousWeek && (
-                      <Badge className="shrink-0 border-green-600/50 bg-green-950/70 px-2 py-0.5 text-xs text-green-300 sm:px-2.5 sm:py-1">
-                        {getCountdownLabel(event, now)}
-                      </Badge>
-                    )}
-                    {isPlayingNow && (
-                      <Badge className="shrink-0 border-green-600/50 bg-green-950/70 text-green-300">
-                        Aan het schaken • {event.participants.length} {event.participants.length === 1 ? 'speler' : 'spelers'}
-                      </Badge>
-                    )}
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                      {index === 0 && !isPreviousWeek && (
+                        <Badge className="border-green-600/50 bg-green-950/70 px-2 py-0.5 text-xs text-green-300 sm:px-2.5 sm:py-1">
+                          {getCountdownLabel(event, now)}
+                        </Badge>
+                      )}
+                      {isPlayingNow && (
+                        <Badge className="border-green-600/50 bg-green-950/70 text-green-300">
+                          Aan het schaken • {event.participants.length} {event.participants.length === 1 ? 'speler' : 'spelers'}
+                        </Badge>
+                      )}
+                      {chatAvailable && (
+                        <Button
+                          variant="outline"
+                          onClick={() => setChatExpanded((current) => ({ ...current, [event.id]: !current[event.id] }))}
+                          aria-expanded={chatExpanded[event.id] ?? false}
+                          className="border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                        >
+                          <MessageCircle className="h-4 w-4" />
+                          Chat
+                        </Button>
+                      )}
+                    </div>
                   </CardHeader>
 
                   <CardContent>
@@ -734,10 +757,15 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                         </label>
                       )}
                     </div>
-                    {chatOpen && (
-                      <div className="mt-5 rounded-md border border-zinc-800 bg-zinc-950 p-3">
+                    {chatAvailable && chatExpanded[event.id] && (
+                      <div
+                        ref={(element) => {
+                          chatScrollRefs.current[event.id] = element
+                        }}
+                        className="mt-5 max-h-[400px] overflow-y-auto rounded-md border border-zinc-800 bg-zinc-950 p-3"
+                      >
                         <h3 className="mb-2 text-sm font-semibold text-zinc-200">Chat voor dit speelmoment</h3>
-                        <div className="mb-3 max-h-40 space-y-1 overflow-y-auto">
+                        <div className="mb-3 space-y-1">
                           {chatMessages.filter((message) => message.event_id === event.id && message.message !== 'Ik kom niet meer...').map((message) => (
                             message.kind === 'preset' ? (
                               <div key={message.id} className="flex items-start gap-2 text-sm text-zinc-300">
@@ -759,7 +787,15 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                                       >
                                         {getInitials(chatName)}
                                       </span>
-                                      <p><span className="font-medium text-zinc-100">{chatName}</span>: {message.message}</p>
+                                      <p>
+                                        <span className="font-medium text-zinc-100">{chatName}</span>
+                                        {message.user_id === userId && (
+                                          <span className="ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold text-black" style={{ backgroundColor: '#f5c518' }}>
+                                            (Jij)
+                                          </span>
+                                        )}
+                                        : {message.message}
+                                      </p>
                                     </>
                                   )
                                 })()}
@@ -767,6 +803,11 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                             ) : (
                               <p key={message.id} className="text-sm italic text-amber-300">
                                 <span className="mr-2 text-xs not-italic text-zinc-500">{getChatTimestamp(message.created_at)}</span>
+                                {message.user_id === userId && (
+                                  <span className="mr-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold not-italic text-black" style={{ backgroundColor: '#f5c518' }}>
+                                    (Jij)
+                                  </span>
+                                )}
                                 {message.message}
                               </p>
                             )
