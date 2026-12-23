@@ -282,13 +282,15 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
           setLoadError(null)
         }
         const profileByUser = new Map(profiles?.map((item) => [item.id, item]) ?? [])
-        const { data: eventParticipantRows } = await supabase.rpc('admin_list_event_participants', {
-          p_event_ids: eventIds,
-        })
-        const emailByUser = new Map(
-          ((eventParticipantRows ?? []) as Array<{ participant_id: string; participant_email: string | null }>)
-            .map((row) => [row.participant_id, row.participant_email ?? ''])
-        )
+        const emailByUser = new Map<string, string>()
+        if (isAdmin) {
+          const { data: eventParticipantRows } = await supabase.rpc('admin_list_event_participants', {
+            p_event_ids: eventIds,
+          })
+          for (const row of (eventParticipantRows ?? []) as Array<{ participant_id: string; participant_email: string | null }>) {
+            emailByUser.set(row.participant_id, row.participant_email ?? '')
+          }
+        }
 
         initialEvents.forEach((event) => {
           event.participants = registrations
@@ -338,7 +340,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
     }
 
     setEvents(initialEvents)
-  }, [])
+  }, [isAdmin])
 
   useEffect(() => {
     void initializeEvents()
@@ -422,6 +424,15 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
   const updatePiecesForRegistration = async (eventId: string, hasPieces: boolean): Promise<void> => {
     if (!isAuthenticated || !userId || !supabase) return
 
+    setEvents((current) => current.map((event) => event.id === eventId
+      ? {
+          ...event,
+          participants: event.participants.map((participant) => participant.id === userId
+            ? { ...participant, hasPieces }
+            : participant),
+        }
+      : event))
+
     const { error } = await supabase
       .from('registrations')
       .update({ has_pieces: hasPieces })
@@ -429,15 +440,31 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
       .eq('user_id', userId)
 
     if (error) {
+      setEvents((current) => current.map((event) => event.id === eventId
+        ? {
+            ...event,
+            participants: event.participants.map((participant) => participant.id === userId
+              ? { ...participant, hasPieces: !hasPieces }
+              : participant),
+          }
+        : event))
       setLoadError('Het aangeven van schaakstukken is mislukt.')
       return
     }
     setLoadError(null)
-    await initializeEvents()
   }
 
   const updateClockForRegistration = async (eventId: string, hasClock: boolean): Promise<void> => {
     if (!isAuthenticated || !userId || !supabase) return
+
+    setEvents((current) => current.map((event) => event.id === eventId
+      ? {
+          ...event,
+          participants: event.participants.map((participant) => participant.id === userId
+            ? { ...participant, hasClock }
+            : participant),
+        }
+      : event))
 
     const { error } = await supabase
       .from('registrations')
@@ -446,11 +473,18 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
       .eq('user_id', userId)
 
     if (error) {
+      setEvents((current) => current.map((event) => event.id === eventId
+        ? {
+            ...event,
+            participants: event.participants.map((participant) => participant.id === userId
+              ? { ...participant, hasClock: !hasClock }
+              : participant),
+          }
+        : event))
       setLoadError('Het aangeven van een schaakklok is mislukt.')
       return
     }
     setLoadError(null)
-    await initializeEvents()
   }
 
   const setAttended = async (eventId: string, userId: string, attended: boolean): Promise<void> => {
@@ -767,16 +801,34 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                               checked={event.participants.find((participant) => participant.id === userId)?.hasPieces ?? false}
                               onCheckedChange={(checked) => void updatePiecesForRegistration(event.id, checked)}
                             />
-                            <label htmlFor={`pieces-${event.id}`} className="cursor-pointer">Ik neem schaakstukken mee</label>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const hasPieces = event.participants.find((participant) => participant.id === userId)?.hasPieces ?? false
+                                void updatePiecesForRegistration(event.id, !hasPieces)
+                              }}
+                              className="cursor-pointer text-left"
+                            >
+                              Ik neem schaakstukken mee
+                            </button>
                           </div>
                           <div className="flex items-center gap-2 text-sm text-zinc-300">
-                          <Switch
-                            id={`clock-${event.id}`}
-                            aria-label="Ik neem een schaakklok mee"
-                            checked={event.participants.find((participant) => participant.id === userId)?.hasClock ?? false}
-                            onCheckedChange={(checked) => void updateClockForRegistration(event.id, checked)}
-                          />
-                            <label htmlFor={`clock-${event.id}`} className="cursor-pointer">Ik neem een schaakklok mee</label>
+                            <Switch
+                              id={`clock-${event.id}`}
+                              aria-label="Ik neem een schaakklok mee"
+                              checked={event.participants.find((participant) => participant.id === userId)?.hasClock ?? false}
+                              onCheckedChange={(checked) => void updateClockForRegistration(event.id, checked)}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const hasClock = event.participants.find((participant) => participant.id === userId)?.hasClock ?? false
+                                void updateClockForRegistration(event.id, !hasClock)
+                              }}
+                              className="cursor-pointer text-left"
+                            >
+                              Ik neem een schaakklok mee
+                            </button>
                           </div>
                         </>
                       )}
