@@ -190,7 +190,6 @@ const getChatTimestamp = (createdAt: string): string =>
 
 export default function Timeline({ isAuthenticated, userId, profile, isAdmin, onRequireAuth, onOpenAccount }: TimelineProps): React.JSX.Element {
   const [events, setEvents] = useState<EventItem[]>([])
-  const testChatMode = new URLSearchParams(window.location.search).get('testchat') === '1'
   const [openParticipantDetails, setOpenParticipantDetails] = useState<Set<string>>(new Set())
   const [now, setNow] = useState(() => new Date())
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -616,16 +615,10 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
     const message = chatSelectedMessage[eventId]
     if (!supabase || !isAuthenticated || !message) return
     setChatSendingEventId(eventId)
-    const { error } = testChatMode
-      ? await supabase.rpc('post_event_chat_message', {
-          p_event_id: eventId,
-          p_message: message,
-          p_test: true,
-        })
-      : await supabase.rpc('post_event_chat_message', {
-          p_event_id: eventId,
-          p_message: message,
-        })
+    const { error } = await supabase.rpc('post_event_chat_message', {
+      p_event_id: eventId,
+      p_message: message,
+    })
     setChatSendingEventId(null)
     if (error) {
       setLoadError(`Bericht plaatsen mislukt: ${error.message}`)
@@ -679,12 +672,8 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                 ? attendedPlayerCount
                 : null
             const registrationClosed = isRegistrationClosed(event, now)
-            const previousSunday = getPreviousSunday()
-            const testChatEvent = events
-              .filter((item) => item.date.getTime() !== previousSunday.getTime())
-              .sort((a, b) => a.date.getTime() - b.date.getTime())[0]
             const isEventParticipant = event.participants.some((participant) => participant.id === userId)
-            const chatAvailable = isEventParticipant && (isChatOpen(event, now) || (testChatMode && testChatEvent?.id === event.id))
+            const chatAvailable = isEventParticipant && isChatOpen(event, now)
             const ownLatestChat = chatMessages
               .filter((message) => message.event_id === event.id && message.user_id === userId && message.kind === 'preset')
               .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
