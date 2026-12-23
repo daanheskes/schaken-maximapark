@@ -504,7 +504,8 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
             const testChatEvent = events
               .filter((item) => item.date.getTime() !== previousSunday.getTime())
               .sort((a, b) => a.date.getTime() - b.date.getTime())[0]
-            const chatOpen = isChatOpen(event, now) || (testChatMode && testChatEvent?.id === event.id)
+            const isEventParticipant = event.participants.some((participant) => participant.id === userId)
+            const chatOpen = isEventParticipant && (isChatOpen(event, now) || (testChatMode && testChatEvent?.id === event.id))
             const ownLatestChat = chatMessages
               .filter((message) => message.event_id === event.id && message.user_id === userId && message.kind === 'preset')
               .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
