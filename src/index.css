@@ -19,6 +19,16 @@
 body {
   background-color: #09090b; /* zinc-950 */
   color: #f4f4f5; /* zinc-100 */
+  overflow-x: hidden;
+}
+
+html,
+#root {
+  max-width: 100%;
+}
+
+html {
+  overflow-x: hidden;
 }
 
 @layer base {

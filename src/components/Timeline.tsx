@@ -642,7 +642,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
   )?.id
 
   return (
-    <div className="max-w-3xl mx-auto">
+    <div className="mx-auto w-full min-w-0 max-w-3xl">
       <div className="flex justify-between items-center mb-6">
       <h1 className="text-2xl sm:text-3xl font-bold text-white">Aankomende Speelmomenten</h1>
       </div>
@@ -812,7 +812,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                             </span>
                           </button>
 
-                          <div className={`absolute left-0 top-full z-30 mt-2 w-max max-w-[min(42rem,calc(100vw-3rem))] rounded-lg border border-zinc-700 bg-zinc-950 p-3 shadow-xl transition-opacity ${
+                          <div className={`absolute left-0 top-full z-30 mt-2 w-max max-w-[calc(100vw-5rem)] rounded-lg border border-zinc-700 bg-zinc-950 p-3 shadow-xl transition-opacity sm:max-w-[min(42rem,calc(100vw-3rem))] ${
                             openParticipantDetails.has(event.id)
                               ? 'visible opacity-100'
                               : 'invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100'
