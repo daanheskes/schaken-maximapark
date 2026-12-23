@@ -922,7 +922,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                         <Button
                           type="button"
                           onClick={() => void toggleRegistration(event.id)}
-                          className={`font-[700] ${isEventParticipant
+                          className={`mt-2 font-[700] ${isEventParticipant
                             ? 'bg-red-600 hover:bg-red-700 text-white'
                             : 'bg-green-600 hover:bg-green-700 text-white'}`}
                         >
