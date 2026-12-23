@@ -25,6 +25,9 @@ export default function AccountModal({ open, mode, userId, onClose, onSaved, onD
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [deleteName, setDeleteName] = useState('')
+  const [originalNickname, setOriginalNickname] = useState('')
+  const [nicknameChanges, setNicknameChanges] = useState(0)
+  const [nextNicknameChangeAllowedAt, setNextNicknameChangeAllowedAt] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open || !userId || !supabase) return
@@ -38,8 +41,21 @@ export default function AccountModal({ open, mode, userId, onClose, onSaved, onD
         }
         if (!data) return
         setNickname(getSafeDisplayName(data.nickname))
+        setOriginalNickname(getSafeDisplayName(data.nickname))
         setRating(data.rating as Profile['rating'])
       })
+    if (mode === 'edit') {
+      void supabase.rpc('nickname_change_status').then(({ data, error }) => {
+        if (error) {
+          console.error('Limiet naamswijzigingen laden mislukt', error)
+          return
+        }
+        const status = Array.isArray(data) ? data[0] : data
+        if (!status) return
+        setNicknameChanges(Number(status.changes_last_24h ?? 0))
+        setNextNicknameChangeAllowedAt(status.next_change_allowed_at ?? null)
+      })
+    }
     setDeleteName('')
   }, [open, userId, mode])
 
@@ -55,6 +71,12 @@ export default function AccountModal({ open, mode, userId, onClose, onSaved, onD
       setSaveError('Deze naam bevat ongepaste scheld- of seksueel getinte taal. Als je gekozen naam ongepast is, kan je account worden verwijderd.')
       return
     }
+    if (nickname.trim() !== originalNickname && nicknameChanges >= 3) {
+      setSaveError(nextNicknameChangeAllowedAt
+        ? `Je kunt maximaal 3 keer per 24 uur je naam wijzigen. Probeer het opnieuw vanaf ${new Date(nextNicknameChangeAllowedAt).toLocaleString('nl-NL')}.`
+        : 'Je kunt maximaal 3 keer per 24 uur je naam wijzigen.')
+      return
+    }
     setSaving(true)
     setSaveError(null)
     const profile = { nickname: nickname.trim(), rating }
@@ -64,6 +86,10 @@ export default function AccountModal({ open, mode, userId, onClose, onSaved, onD
     setSaving(false)
     if (error) {
       console.error('Profiel opslaan mislukt', error)
+      if (error.message?.includes('maximaal 3 keer per 24 uur')) {
+        setSaveError('Je kunt maximaal 3 keer per 24 uur je naam wijzigen.')
+        return
+      }
       setSaveError(`Je profiel kon niet worden opgeslagen (${error.code ?? 'onbekende fout'}): ${error.message}`)
       return
     }
@@ -103,6 +129,13 @@ export default function AccountModal({ open, mode, userId, onClose, onSaved, onD
                   className="h-10 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-white"
                 />
               </label>
+              {nickname.trim() !== originalNickname && nicknameChanges >= 3 && (
+                <p className="text-sm text-amber-300">
+                  {nextNicknameChangeAllowedAt
+                    ? `Je kunt maximaal 3 keer per 24 uur je naam wijzigen. Probeer het opnieuw vanaf ${new Date(nextNicknameChangeAllowedAt).toLocaleString('nl-NL')}.`
+                    : 'Je kunt maximaal 3 keer per 24 uur je naam wijzigen.'}
+                </p>
+              )}
               <label className="grid gap-1.5 text-sm text-zinc-300">
                 Niveau
                 <select value={rating} onChange={(event) => setRating(event.target.value as Profile['rating'])} className="h-10 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-white">

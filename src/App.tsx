@@ -64,7 +64,7 @@ function App() {
   }
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 font-sans">
+    <div className="flex min-h-screen flex-col bg-zinc-950 text-zinc-100 font-sans">
       <Header
         isAuthenticated={Boolean(userId)}
         isAdmin={isAdmin}
@@ -74,7 +74,7 @@ function App() {
         onDeleteAccount={() => setAccountMode('delete')}
         onOpenAdmin={() => setAdminOpen(true)}
       />
-      <main className="container mx-auto px-4 py-8">
+      <main className="container mx-auto flex-1 px-4 py-8">
         <Timeline
           isAuthenticated={Boolean(userId)}
           userId={userId}
@@ -84,6 +84,16 @@ function App() {
           onOpenAccount={() => setAccountMode('edit')}
         />
       </main>
+      <footer className="border-t border-zinc-800 px-4 py-6 text-center text-sm text-zinc-400">
+        <a
+          href="https://github.com/daanheskes/schaken-maximapark"
+          target="_blank"
+          rel="noreferrer"
+          className="hover:text-zinc-100"
+        >
+          GitHub
+        </a>
+      </footer>
       {!isSupabaseConfigured && (
         <div className="fixed bottom-4 left-4 rounded-md border border-amber-700 bg-amber-950 px-3 py-2 text-sm text-amber-200">
           Supabase is niet geconfigureerd.
