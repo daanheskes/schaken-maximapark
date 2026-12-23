@@ -283,6 +283,47 @@ create table if not exists public.registrations (
   primary key (event_id, user_id)
 );
 
+create table if not exists public.event_settings (
+  event_id text primary key,
+  manual_player_count integer,
+  updated_at timestamptz not null default now(),
+  constraint event_settings_manual_player_count_check
+    check (manual_player_count is null or manual_player_count >= 0)
+);
+
+alter table public.event_settings enable row level security;
+
+drop policy if exists "Event settings are readable by everyone" on public.event_settings;
+create policy "Event settings are readable by everyone"
+  on public.event_settings for select using (true);
+
+drop policy if exists "Admins can insert event settings" on public.event_settings;
+create policy "Admins can insert event settings"
+  on public.event_settings for insert
+  with check (public.is_admin());
+
+drop policy if exists "Admins can update event settings" on public.event_settings;
+create policy "Admins can update event settings"
+  on public.event_settings for update
+  using (public.is_admin())
+  with check (public.is_admin());
+
+create or replace function public.set_event_settings_updated_at()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists event_settings_set_updated_at on public.event_settings;
+create trigger event_settings_set_updated_at
+  before update on public.event_settings
+  for each row execute function public.set_event_settings_updated_at();
+
 alter table public.registrations enable row level security;
 
 drop policy if exists "Registrations are readable by everyone" on public.registrations;
@@ -329,11 +370,12 @@ create policy "Admins can remove registrations"
   using (public.is_admin());
 
 grant usage on schema public to anon, authenticated;
-grant select on table public.profiles, public.registrations to anon, authenticated;
+grant select on table public.profiles, public.registrations, public.event_settings to anon, authenticated;
 grant insert on table public.profiles to authenticated;
 revoke update on table public.profiles from authenticated;
 grant update (id, nickname, rating, updated_at) on table public.profiles to authenticated;
 grant insert, update, delete on table public.registrations to authenticated;
+grant insert, update on table public.event_settings to authenticated;
 
 create or replace function public.admin_list_profiles(
   search_term text default '',

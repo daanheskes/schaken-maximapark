@@ -30,6 +30,7 @@ export interface EventItem {
   time: string
   note?: string
   participants: Participant[]
+  manualPlayerCount?: number | null
 }
 
 export interface ChatMessage {
@@ -118,20 +119,23 @@ const presetMessages = [
 
 const getCountdownLabel = (event: EventItem, now: Date): string => {
   const eventStart = getEventStart(event)
+  const remainingMilliseconds = eventStart.getTime() - now.getTime()
   const sameDay =
     eventStart.getFullYear() === now.getFullYear() &&
     eventStart.getMonth() === now.getMonth() &&
     eventStart.getDate() === now.getDate()
 
   if (sameDay) {
-    const hours = Math.max(1, Math.ceil((eventStart.getTime() - now.getTime()) / (1000 * 60 * 60)))
-    return `Over ${hours} uur`
+    const remainingMinutes = Math.max(1, Math.ceil(remainingMilliseconds / (1000 * 60)))
+    if (remainingMinutes < 60) return `Start in ${remainingMinutes} ${remainingMinutes === 1 ? 'minuut' : 'minuten'}`
+    const remainingHours = Math.ceil(remainingMinutes / 60)
+    return `Start in ${remainingHours} ${remainingHours === 1 ? 'uur' : 'uur'}`
   }
 
   const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
   const eventUtc = Date.UTC(eventStart.getFullYear(), eventStart.getMonth(), eventStart.getDate())
   const days = Math.max(1, Math.round((eventUtc - todayUtc) / (1000 * 60 * 60 * 24)))
-  return `Over ${days} ${days === 1 ? 'dag' : 'dagen'}`
+  return `Start over ${days} ${days === 1 ? 'dag' : 'dagen'}`
 }
 
 const getIsoWeek = (date: Date): number => {
@@ -192,6 +196,8 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
   const [loadError, setLoadError] = useState<string | null>(null)
   const [adminEventId, setAdminEventId] = useState<string | null>(null)
   const [adminBusyUserId, setAdminBusyUserId] = useState<string | null>(null)
+  const [eventManualCounts, setEventManualCounts] = useState<Record<string, string>>({})
+  const [eventManualCountBusy, setEventManualCountBusy] = useState<string | null>(null)
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([])
   const [chatNames, setChatNames] = useState<Record<string, string>>({})
   const [chatRatings, setChatRatings] = useState<Record<string, PlayerRating>>({})
@@ -263,6 +269,16 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
     ]
     if (supabase) {
       const eventIds = initialEvents.map((event) => event.id)
+      const { data: eventSettings } = await supabase
+        .from('event_settings')
+        .select('event_id,manual_player_count')
+        .in('event_id', eventIds)
+      const manualCountByEvent = new Map(
+        (eventSettings ?? []).map((setting) => [setting.event_id, setting.manual_player_count as number | null])
+      )
+      initialEvents.forEach((event) => {
+        event.manualPlayerCount = manualCountByEvent.get(event.id) ?? null
+      })
       const { data: registrations, error: registrationsError } = await supabase
         .from('registrations')
         .select('event_id,user_id,has_pieces,has_clock,attended')
@@ -362,6 +378,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
     })
 
     setEvents(initialEvents)
+    setEventManualCounts(Object.fromEntries(initialEvents.map((event) => [event.id, event.manualPlayerCount == null ? '' : String(event.manualPlayerCount)])))
   }, [isAdmin])
 
   useEffect(() => {
@@ -391,6 +408,11 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'event_chat_messages' },
+        () => void initializeEvents()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'event_settings' },
         () => void initializeEvents()
       )
       .subscribe()
@@ -533,6 +555,28 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
     await initializeEvents()
   }
 
+  const saveManualPlayerCount = async (eventId: string): Promise<void> => {
+    if (!supabase) return
+    const rawValue = eventManualCounts[eventId]?.trim() ?? ''
+    const parsedValue = rawValue === '' ? null : Number(rawValue)
+    if (parsedValue !== null && (!Number.isInteger(parsedValue) || parsedValue < 0)) {
+      setLoadError('Het handmatige spelersaantal moet een positief geheel getal of leeg zijn.')
+      return
+    }
+
+    setEventManualCountBusy(eventId)
+    const { error } = await supabase
+      .from('event_settings')
+      .upsert({ event_id: eventId, manual_player_count: parsedValue }, { onConflict: 'event_id' })
+    setEventManualCountBusy(null)
+    if (error) {
+      setLoadError(`Handmatig spelersaantal opslaan is mislukt: ${error.message}`)
+      return
+    }
+    setLoadError(null)
+    await initializeEvents()
+  }
+
   const kickParticipant = async (eventId: string, participant: Participant): Promise<void> => {
     if (!supabase || !window.confirm(`${participant.name} verwijderen uit dit speelmoment?`)) return
     setAdminBusyUserId(participant.id)
@@ -622,7 +666,13 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
               event.date.getMonth() === now.getMonth() &&
               event.date.getDate() === now.getDate()
             const minutesNow = now.getHours() * 60 + now.getMinutes()
-            const isPlayingNow = isOnEventDay && minutesNow >= 11 * 60 && minutesNow <= 13 * 60 && event.participants.length > 0
+            const isPlayingNow = isOnEventDay && minutesNow >= 11 * 60 && minutesNow <= 13 * 60
+            const attendedPlayerCount = event.participants.filter((participant) => participant.attended).length
+            const displayedPlayerCount = event.manualPlayerCount != null
+              ? event.manualPlayerCount
+              : attendedPlayerCount > 0
+                ? attendedPlayerCount
+                : null
             const registrationClosed = isRegistrationClosed(event, now)
             const previousSunday = getPreviousSunday()
             const testChatEvent = events
@@ -649,9 +699,6 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                   </div>
                 )}
                 <div className="absolute -left-[30px] top-7 h-3 w-3 rounded-full border-2 border-zinc-950 bg-green-600" aria-hidden="true" />
-                {isPreviousWeek && (
-                  <Badge variant="outline" className="mb-2 border-zinc-600 bg-zinc-900 text-zinc-300">Vorige week</Badge>
-                )}
                 <Card className={isPreviousWeek ? 'border-zinc-800 bg-zinc-950 hover:border-zinc-700 transition-colors' : 'border-zinc-800 bg-zinc-900 hover:border-zinc-700 transition-colors'}>
                   <CardHeader className={`relative pb-3 flex items-start justify-between gap-2 sm:gap-4 ${chatAvailable ? 'pr-28 sm:pr-32' : ''}`}>
                     <div className="flex min-w-0 items-center gap-2 sm:gap-3">
@@ -666,19 +713,22 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                           - {event.time}
                         </h2>
                         {event.note && <p className="text-zinc-400 text-sm">{event.note}</p>}
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          {isPreviousWeek && (
+                            <Badge variant="outline" className="border-zinc-600 bg-zinc-900 text-zinc-300">Vorige week</Badge>
+                          )}
+                          {index === 0 && !isPreviousWeek && (
+                            <Badge className="border-green-600/50 bg-green-950/70 px-2 py-0.5 text-xs text-green-300 sm:px-2.5 sm:py-1">
+                              {getCountdownLabel(event, now)}
+                            </Badge>
+                          )}
+                          {isPlayingNow && (
+                            <Badge className="border-green-600/50 bg-green-950/70 text-green-300">
+                              Nu aan het schaken{displayedPlayerCount != null ? ` · ${displayedPlayerCount} ${displayedPlayerCount === 1 ? 'speler' : 'spelers'}` : ''}
+                            </Badge>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-                      {index === 0 && !isPreviousWeek && (
-                        <Badge className="border-green-600/50 bg-green-950/70 px-2 py-0.5 text-xs text-green-300 sm:px-2.5 sm:py-1">
-                          {getCountdownLabel(event, now)}
-                        </Badge>
-                      )}
-                      {isPlayingNow && (
-                        <Badge className="border-green-600/50 bg-green-950/70 text-green-300">
-                          Aan het schaken • {event.participants.length} {event.participants.length === 1 ? 'speler' : 'spelers'}
-                        </Badge>
-                      )}
                     </div>
                     {chatAvailable && (
                       <Button
@@ -970,6 +1020,28 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                         <Button variant="outline" onClick={() => setAdminEventId(adminEventId === event.id ? null : event.id)}>Beheer</Button>
                         {adminEventId === event.id && (
                           <div className="absolute bottom-full right-0 z-40 mb-2 grid w-full gap-2 rounded-md border border-zinc-700 bg-zinc-950 p-3 shadow-xl">
+                            <div className="flex flex-wrap items-end gap-2 border-b border-zinc-800 pb-3">
+                              <label className="grid gap-1 text-xs text-zinc-400">
+                                Handmatig aantal spelers
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  value={eventManualCounts[event.id] ?? ''}
+                                  onChange={(changeEvent) => setEventManualCounts((current) => ({ ...current, [event.id]: changeEvent.target.value }))}
+                                  onBlur={() => void saveManualPlayerCount(event.id)}
+                                  placeholder="Automatisch"
+                                  className="w-36 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm text-white"
+                                />
+                              </label>
+                              <Button
+                                variant="outline"
+                                disabled={eventManualCountBusy === event.id}
+                                onClick={() => void saveManualPlayerCount(event.id)}
+                              >
+                                {eventManualCountBusy === event.id ? 'Opslaan...' : 'Aantal opslaan'}
+                              </Button>
+                            </div>
                             {event.participants.map((participant) => (
                               <div key={participant.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800 p-2">
                                 <div className="min-w-0 text-sm text-zinc-300">
