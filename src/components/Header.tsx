@@ -44,8 +44,11 @@ export default function Header({ isAuthenticated, isAdmin, onSignIn, onSignOut, 
 
   return (
     <header className="sticky top-0 z-50 border-b border-zinc-800 bg-zinc-950/80 backdrop-blur">
-      <div className="container mx-auto flex items-center justify-between gap-3 px-4 py-4">
-        <div className="flex flex-col text-xl sm:text-2xl font-bold tracking-tight text-white">
+      <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-2 lg:px-0">
+        <div
+          className="flex flex-col text-lg sm:text-xl font-bold text-white"
+          style={{ lineHeight: '1.5rem' }}
+        >
           <span>Schaken</span>
           <span className="text-zinc-400">Maximapark</span>
         </div>
