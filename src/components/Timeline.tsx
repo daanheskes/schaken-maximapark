@@ -706,7 +706,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                 <div className="absolute -left-[30px] top-7 h-3 w-3 rounded-full border-2 border-zinc-950 bg-green-600" aria-hidden="true" />
                 <Card className={isPreviousWeek ? 'border-zinc-800 bg-zinc-950 hover:border-zinc-700 transition-colors' : 'border-zinc-800 bg-zinc-900 hover:border-zinc-700 transition-colors'}>
                   <CardHeader className={`relative pb-3 ${chatAvailable ? 'pr-28 sm:pr-32' : ''}`}>
-                    <div className="flex min-w-0 items-start gap-2 sm:gap-3">
+                    <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                       <CalendarIcon className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 text-zinc-400" />
                       <div>
                         <h2 className="text-base sm:text-xl font-semibold leading-tight text-white">
@@ -719,21 +719,6 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                         </h2>
                         {event.note && <p className="text-zinc-400 text-sm">{event.note}</p>}
                       </div>
-                    </div>
-                    <div className="mt-2 ml-7 flex flex-wrap items-center gap-2">
-                      {isPreviousWeek && (
-                        <Badge variant="outline" className="border-zinc-600 bg-zinc-900 text-zinc-300">Vorige week</Badge>
-                      )}
-                      {nextUpcomingEventId === event.id && (
-                        <Badge className="border-green-600/50 bg-green-950/70 px-2 py-0.5 text-xs text-green-300 sm:px-2.5 sm:py-1">
-                          {getCountdownLabel(event, now)}
-                        </Badge>
-                      )}
-                      {isPlayingNow && (
-                        <Badge className="border-green-600/50 bg-green-950/70 text-green-300">
-                          Nu aan het schaken{displayedPlayerCount != null ? ` · ${displayedPlayerCount} ${displayedPlayerCount === 1 ? 'speler' : 'spelers'}` : ''}
-                        </Badge>
-                      )}
                     </div>
                     {chatAvailable && (
                       <Button
@@ -749,6 +734,21 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                   </CardHeader>
 
                   <CardContent>
+                    <div className="mb-3 flex flex-wrap items-center gap-2">
+                      {isPreviousWeek && (
+                        <Badge variant="outline" className="border-zinc-600 bg-zinc-900 text-zinc-300">Vorige week</Badge>
+                      )}
+                      {nextUpcomingEventId === event.id && (
+                        <Badge className="border-green-600/50 bg-green-950/70 px-2 py-0.5 text-xs text-green-300 sm:px-2.5 sm:py-1">
+                          {getCountdownLabel(event, now)}
+                        </Badge>
+                      )}
+                      {isPlayingNow && (
+                        <Badge className="border-green-600/50 bg-green-950/70 text-green-300">
+                          Nu aan het schaken{displayedPlayerCount != null ? ` · ${displayedPlayerCount} ${displayedPlayerCount === 1 ? 'speler' : 'spelers'}` : ''}
+                        </Badge>
+                      )}
+                    </div>
                     {event.participants.length === 0 ? (
                       <Badge
                         variant="outline"
@@ -876,8 +876,9 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                       )
                     })()}
 
-                    <div className="mt-4 flex flex-col items-start gap-3">
-                      {event.participants.some((participant) => participant.id === userId) && (
+                    {(isEventParticipant || !registrationClosed) && (
+                      <div className="mt-4 flex flex-col items-start gap-3">
+                      {isEventParticipant && (
                         <>
                           <div className="flex items-center gap-2 text-sm text-zinc-300">
                             <Switch
@@ -917,21 +918,21 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                           </div>
                         </>
                       )}
-                      <Button
-                        type="button"
-                        onClick={() => void toggleRegistration(event.id)}
-                        disabled={registrationClosed && !event.participants.some((participant) => participant.id === userId)}
-                        className={`font-[700] ${registrationClosed && !event.participants.some((participant) => participant.id === userId)
-                          ? 'border border-zinc-700 bg-zinc-900 text-zinc-500'
-                          : event.participants.some((participant) => participant.id === userId)
-                          ? 'bg-red-600 hover:bg-red-700 text-white'
-                          : 'bg-green-600 hover:bg-green-700 text-white'}`}
-                      >
-                        {event.participants.some((participant) => participant.id === userId)
-                          ? 'Uitschrijven'
-                          : registrationClosed ? 'Inschrijven gesloten' : 'Inschrijven'}
-                      </Button>
-                    </div>
+                      {!(registrationClosed && !isEventParticipant) && (
+                        <Button
+                          type="button"
+                          onClick={() => void toggleRegistration(event.id)}
+                          className={`font-[700] ${isEventParticipant
+                            ? 'bg-red-600 hover:bg-red-700 text-white'
+                            : 'bg-green-600 hover:bg-green-700 text-white'}`}
+                        >
+                          {isEventParticipant
+                            ? 'Uitschrijven'
+                            : 'Inschrijven'}
+                        </Button>
+                      )}
+                      </div>
+                    )}
                     {chatAvailable && chatExpanded[event.id] && (
                       <div
                         ref={(element) => {
