@@ -1,6 +1,6 @@
-Project: Schaken Maximapark
+Project: Schaken Máximapark
 
-Minimalistische webapplicatie voor schaken in het Maximapark (Utrecht).
+Minimalistische webapplicatie voor schaken in het Máximapark (Utrecht).
 Stack: Vite, React, TypeScript, Tailwind CSS, ShadCN UI (src/components/ui/), Lucide-react, Supabase.
 Thema: Uitsluitend dark mode (class="dark" vast op <html>). Alle UI-tekst en datums in het Nederlands.
 

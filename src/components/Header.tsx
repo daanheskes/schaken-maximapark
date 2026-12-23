@@ -50,7 +50,7 @@ export default function Header({ isAuthenticated, isAdmin, onSignIn, onSignOut, 
           style={{ lineHeight: '1.5rem' }}
         >
           <span>Schaken</span>
-          <span className="text-zinc-400">Maximapark</span>
+          <span className="text-zinc-400">Máximapark</span>
         </div>
         
         {isAuthenticated ? (

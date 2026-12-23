@@ -4,11 +4,11 @@
 [![React](https://img.shields.io/badge/React-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![Supabase](https://img.shields.io/badge/Supabase-3FCF8E?logo=supabase&logoColor=white)](https://supabase.com/)
 
-Een eenvoudige webapp voor schakers die elkaar in het **Maximapark** willen treffen. De app helpt deelnemers om aankomende speelmomenten te vinden, zich aan of af te melden en te zien wie er komt.
+Een eenvoudige webapp voor schakers die elkaar in het **Máximapark** willen treffen. De app helpt deelnemers om aankomende speelmomenten te vinden, zich aan of af te melden en te zien wie er komt.
 
 ## Waarvoor dient deze app?
 
-Schaken buiten organiseren kan lastig zijn als niet bekend is wie aanwezig gaat zijn of of er genoeg schaakstukken zijn. Schaken Maximapark maakt dit overzichtelijk:
+Schaken buiten organiseren kan lastig zijn als niet bekend is wie aanwezig gaat zijn of of er genoeg schaakstukken zijn. Schaken Máximapark maakt dit overzichtelijk:
 
 - bekijk de komende speelmomenten;
 - meld je aan of af voor een zondagse speelsessie;

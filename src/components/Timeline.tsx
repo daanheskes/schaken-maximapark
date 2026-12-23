@@ -1,7 +1,18 @@
 import { Card, CardContent, CardHeader } from '@ui/card'
 import { Button } from '@ui/button'
 import { Badge } from '@ui/badge'
-import { CalendarIcon, MessageCircle } from 'lucide-react'
+import {
+  CalendarIcon,
+  Cloud,
+  CloudFog,
+  CloudLightning,
+  CloudRain,
+  CloudSun,
+  MessageCircle,
+  Snowflake,
+  Sun,
+  type LucideIcon,
+} from 'lucide-react'
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
 import { getSafeDisplayName } from '@/lib/utils'
@@ -45,6 +56,18 @@ export interface ChatMessage {
 export interface SundaySlot {
   date: Date
   dayName: string
+}
+
+interface WeatherSummary {
+  temperature?: number
+  precipitationProbability?: number
+  precipitation?: number
+  weatherCode?: number
+  hourlyTemperatures: number[]
+  hourlyPrecipitation: number[]
+  hourlyPrecipitationProbability: number[]
+  hourlyWeatherCodes: number[]
+  isPast: boolean
 }
 
 export interface TimelineProps {
@@ -188,8 +211,41 @@ const getInitials = (name: string): string => {
 const getChatTimestamp = (createdAt: string): string =>
   new Date(createdAt).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })
 
+const formatDateForApi = (date: Date): string =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+
+const getWeatherIcon = (weatherCode?: number, hasRain = false): LucideIcon => {
+  if (weatherCode != null) {
+    if (weatherCode >= 95) return CloudLightning
+    if ((weatherCode >= 71 && weatherCode <= 77) || (weatherCode >= 85 && weatherCode <= 86)) return Snowflake
+    if ((weatherCode >= 51 && weatherCode <= 67) || (weatherCode >= 80 && weatherCode <= 82) || hasRain) return CloudRain
+    if (weatherCode >= 45 && weatherCode <= 48) return CloudFog
+  }
+  if (weatherCode === 3) return Cloud
+  if (weatherCode === 1 || weatherCode === 2) return CloudSun
+  if (weatherCode === 0) return Sun
+  return hasRain ? CloudRain : Cloud
+}
+
+const getWeatherDescription = (weatherCode?: number): string => {
+  if (weatherCode == null) return 'Bewolkt'
+  if (weatherCode === 0) return 'Zonnig'
+  if (weatherCode === 1) return 'Overwegend zonnig'
+  if (weatherCode === 2) return 'Licht bewolkt'
+  if (weatherCode === 3) return 'Bewolkt'
+  if (weatherCode >= 45 && weatherCode <= 48) return 'Mist'
+  if (weatherCode >= 51 && weatherCode <= 57) return 'Motregen'
+  if (weatherCode >= 61 && weatherCode <= 67) return 'Regen'
+  if (weatherCode >= 71 && weatherCode <= 77) return 'Sneeuw'
+  if (weatherCode >= 80 && weatherCode <= 82) return 'Regenbuien'
+  if (weatherCode >= 85 && weatherCode <= 86) return 'Sneeuwbuien'
+  if (weatherCode >= 95) return 'Onweer'
+  return 'Bewolkt'
+}
+
 export default function Timeline({ isAuthenticated, userId, profile, isAdmin, onRequireAuth, onOpenAccount }: TimelineProps): React.JSX.Element {
   const [events, setEvents] = useState<EventItem[]>([])
+  const [weatherByEvent, setWeatherByEvent] = useState<Record<string, WeatherSummary | null>>({})
   const [openParticipantDetails, setOpenParticipantDetails] = useState<Set<string>>(new Set())
   const [now, setNow] = useState(() => new Date())
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -204,6 +260,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
   const [chatSendingEventId, setChatSendingEventId] = useState<string | null>(null)
   const [chatCooldownUntil, setChatCooldownUntil] = useState<Record<string, number>>({})
   const [chatExpanded, setChatExpanded] = useState<Record<string, boolean>>({})
+  const [weatherPopoverEventId, setWeatherPopoverEventId] = useState<string | null>(null)
   const chatScrollRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const initializeRequestRef = useRef(0)
   const pendingPiecesRef = useRef(new Map<string, boolean>())
@@ -213,6 +270,75 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
     const interval = window.setInterval(() => setNow(new Date()), 1000)
     return () => window.clearInterval(interval)
   }, [])
+
+  useEffect(() => {
+    if (events.length === 0) return
+
+    const weatherClient = supabase
+    if (!weatherClient) return
+
+    let cancelled = false
+    const loadWeather = async (): Promise<void> => {
+      const eventIds = events.map((event) => event.id)
+      const { data: rows, error } = await weatherClient
+        .from('weather_cache')
+        .select('event_id,weather,fetched_at')
+        .in('event_id', eventIds)
+      if (cancelled) return
+      if (error) {
+        setWeatherByEvent({})
+        return
+      }
+
+      const today = new Date()
+      const todayDay = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+      const freshCutoff = Date.now() - 2 * 60 * 60 * 1000
+      const cached = Object.fromEntries(
+        (rows ?? [])
+          .filter((row) => {
+            const event = events.find((candidate) => candidate.id === row.event_id)
+            if (!event) return false
+            const eventDay = new Date(event.date.getFullYear(), event.date.getMonth(), event.date.getDate())
+            return eventDay < todayDay || new Date(row.fetched_at).getTime() >= freshCutoff
+          })
+          .map((row) => [row.event_id, row.weather as WeatherSummary])
+      )
+      setWeatherByEvent(cached)
+
+      const staleEvents = events.filter((event) => {
+        const row = (rows ?? []).find((candidate) => candidate.event_id === event.id)
+        const eventDay = new Date(event.date.getFullYear(), event.date.getMonth(), event.date.getDate())
+        if (eventDay < todayDay) return !row
+        return !row || new Date(row.fetched_at).getTime() < freshCutoff
+      })
+      if (staleEvents.length === 0) return
+
+      await weatherClient.functions.invoke('refresh-weather', {
+        body: {
+          events: staleEvents.map((event) => ({
+            id: event.id,
+            date: formatDateForApi(event.date),
+          })),
+        },
+      })
+      if (cancelled) return
+
+      const { data: refreshedRows } = await weatherClient
+        .from('weather_cache')
+        .select('event_id,weather')
+        .in('event_id', staleEvents.map((event) => event.id))
+      if (cancelled) return
+      setWeatherByEvent((current) => ({
+        ...current,
+        ...Object.fromEntries((refreshedRows ?? []).map((row) => [row.event_id, row.weather as WeatherSummary]))
+      }))
+    }
+
+    void loadWeather()
+    return () => {
+      cancelled = true
+    }
+  }, [events])
 
   useEffect(() => {
     Object.entries(chatExpanded).forEach(([eventId, isExpanded]) => {
@@ -245,6 +371,20 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
     document.addEventListener('pointerdown', closeParticipantDetailsOnOutsideClick)
     return () => document.removeEventListener('pointerdown', closeParticipantDetailsOnOutsideClick)
   }, [openParticipantDetails])
+
+  useEffect(() => {
+    if (weatherPopoverEventId == null) return
+
+    const closeWeatherPopoverOnOutsideClick = (pointerEvent: PointerEvent): void => {
+      const target = pointerEvent.target
+      if (!(target instanceof Element)) return
+      if (target.closest(`[data-weather-popover="${weatherPopoverEventId}"]`)) return
+      setWeatherPopoverEventId(null)
+    }
+
+    document.addEventListener('pointerdown', closeWeatherPopoverOnOutsideClick)
+    return () => document.removeEventListener('pointerdown', closeWeatherPopoverOnOutsideClick)
+  }, [weatherPopoverEventId])
 
   const initializeEvents = useCallback(async (): Promise<void> => {
     const requestId = ++initializeRequestRef.current
@@ -674,6 +814,38 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
             const registrationClosed = isRegistrationClosed(event, now)
             const isEventParticipant = event.participants.some((participant) => participant.id === userId)
             const chatAvailable = isEventParticipant && isChatOpen(event, now)
+            const weather = weatherByEvent[event.id]
+            const weatherProbability = weather?.precipitationProbability
+            const weatherPrecipitation = weather?.precipitation
+            const rainExpected = weather != null && weatherPrecipitation != null && weatherPrecipitation > 0.1
+            const rainConcern = rainExpected || (
+              weather != null &&
+              !weather.isPast &&
+              weatherProbability != null &&
+              weatherProbability >= 40
+            )
+            const likelyNoRain = weather != null && !rainConcern
+            const weatherAmount = weatherPrecipitation != null
+              ? `${weatherPrecipitation.toFixed(1).replace('.', ',')} mm`
+              : null
+            const weatherDetails = weather == null
+              ? null
+              : likelyNoRain
+                ? weather.temperature != null ? `${Math.round(weather.temperature)} °C` : null
+                : [
+                    weather.isPast ? 'Neerslag gemeten' : rainExpected ? 'Neerslag verwacht' : 'Neerslag mogelijk',
+                    !weather.isPast && weatherProbability != null ? `${Math.round(weatherProbability)}% kans` : null,
+                    weatherAmount,
+                    weather.temperature != null ? `${Math.round(weather.temperature)} °C` : null,
+                  ].filter(Boolean).join(' · ')
+            const WeatherIcon = getWeatherIcon(weather?.weatherCode, rainConcern)
+            const weatherDescription = getWeatherDescription(weather?.weatherCode)
+            const showHourlyPrecipitationChart = weather != null && (
+              weather.isPast
+                ? weather.hourlyPrecipitation.some((amount) => amount > 0.1)
+                : weather.hourlyPrecipitationProbability.some((probability) => probability > 0)
+                  || weather.hourlyPrecipitation.some((amount) => amount > 0.1)
+            )
             const ownLatestChat = chatMessages
               .filter((message) => message.event_id === event.id && message.user_id === userId && message.kind === 'preset')
               .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
@@ -696,10 +868,97 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                   className={`absolute -left-[30px] top-7 h-3 w-3 rounded-full border-2 border-zinc-950 opacity-100 ${isPreviousWeek ? 'bg-zinc-500' : 'bg-green-600'}`}
                   aria-hidden="true"
                 />
-                <Card className={isPreviousWeek ? 'border-zinc-800 bg-zinc-950 opacity-75 hover:border-zinc-700 transition-colors' : 'border-zinc-800 bg-zinc-900 hover:border-zinc-700 transition-colors'}>
+                <Card className={`relative ${weatherPopoverEventId === event.id ? 'z-[100]' : 'z-0'} hover:z-[100] focus-within:z-[100] ${isPreviousWeek ? 'border-zinc-800 bg-zinc-950 opacity-75 hover:border-zinc-700 transition-colors' : 'border-zinc-800 bg-zinc-900 hover:border-zinc-700 transition-colors'}`}>
                   <CardHeader className={`relative pb-3 ${chatAvailable ? 'pr-28 sm:pr-32' : ''}`}>
                     <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                      <CalendarIcon className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 text-zinc-400" />
+                      {weatherDetails != null ? (
+                        <div className="group/weather relative shrink-0" data-weather-popover={event.id}>
+                          <button
+                            type="button"
+                            onClick={() => setWeatherPopoverEventId((current) => current === event.id ? null : event.id)}
+                            aria-expanded={weatherPopoverEventId === event.id}
+                            aria-label={`Weersverwachting voor 11:00 tot 13:00: ${weatherDetails}`}
+                            className={`flex items-center gap-1 rounded-md px-1.5 py-1 ${
+                              rainConcern ? 'text-sky-400' : 'text-zinc-400'
+                            } transition-colors hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 ${
+                              weatherPopoverEventId === event.id ? 'bg-zinc-700/80 ring-1 ring-zinc-600' : ''
+                            }`}
+                          >
+                            <span
+                              title={`${weatherDescription}, ${weather?.temperature != null ? `${Math.round(weather.temperature)} °C` : 'temperatuur onbekend'}`}
+                            >
+                              <WeatherIcon className="h-5 w-5" />
+                            </span>
+                            {weather?.temperature != null && (
+                              <span className="text-sm font-medium">{Math.round(weather.temperature)}°</span>
+                            )}
+                          </button>
+                          <div
+                            className={`absolute left-0 top-full z-[100] mt-2 w-72 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-3 text-sm shadow-2xl transition-opacity group-hover/weather:opacity-100 group-focus-within/weather:opacity-100 ${
+                              weatherPopoverEventId === event.id ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
+                            }`}
+                            role="tooltip"
+                          >
+                            <p className="mb-1 font-medium text-zinc-200">Weersverwachting 11:00–13:00</p>
+                            <p className="text-zinc-300">
+                              {rainExpected
+                                ? `${weather?.isPast ? 'Neerslag gemeten' : 'Neerslag verwacht'}${weather && !weather.isPast && weatherProbability != null ? ` · ${Math.round(weatherProbability)}% kans` : ''}${weatherAmount ? ` · ${weatherAmount}` : ''}`
+                                : rainConcern
+                                  ? `${weather?.isPast ? 'Neerslag gemeten' : 'Neerslag mogelijk'}${weather && !weather.isPast && weatherProbability != null ? ` · ${Math.round(weatherProbability)}% kans` : ''}`
+                                  : weatherDescription}
+                              {weather?.temperature != null ? ` · ${Math.round(weather.temperature)} °C` : ''}
+                            </p>
+                            {showHourlyPrecipitationChart && (
+                              <div className="mt-3">
+                                <p className="mb-2 text-xs text-zinc-400">
+                                  {weather?.isPast ? 'Gemeten neerslag per uur' : 'Verwachte neerslag per uur'}
+                                </p>
+                                <div className="flex h-20 items-end gap-3 rounded-md bg-zinc-900 px-2 pt-2">
+                                  {['11:00', '12:00', '13:00'].map((hour, index) => {
+                                    const amount = weather?.hourlyPrecipitation[index] ?? 0
+                                    const probability = weather?.hourlyPrecipitationProbability[index] ?? 0
+                                    const value = weather?.isPast ? amount : (probability > 0 ? probability : amount)
+                                    const height = weather?.isPast
+                                      ? `${Math.max(3, Math.min(100, amount * 28))}%`
+                                      : `${Math.max(value > 0 ? 12 : 3, value)}%`
+                                    const label = weather?.isPast
+                                      ? `${amount.toFixed(1).replace('.', ',')} mm`
+                                      : `${Math.round(probability)}%`
+                                    return (
+                                      <div key={hour} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
+                                        <span className="text-[10px] text-zinc-300">{label}</span>
+                                        <div
+                                          className={value > 0 ? 'w-full rounded-sm bg-sky-500' : 'w-full rounded-sm bg-zinc-600'}
+                                          style={{ height }}
+                                          title={`${hour}: ${label}`}
+                                        />
+                                        <span className="text-[10px] text-zinc-500">{hour.slice(0, 2)}u</span>
+                                      </div>
+                                    )
+                                  })}
+                                </div>
+                                <div className="mt-2 grid grid-cols-3 gap-2 text-xs text-zinc-400">
+                                  {(weather?.hourlyTemperatures ?? []).map((temperature, index) => (
+                                    (() => {
+                                      const HourWeatherIcon = getWeatherIcon(weather?.hourlyWeatherCodes[index], (weather?.hourlyPrecipitation[index] ?? 0) > 0.1)
+                                      return (
+                                        <span key={index} className="flex items-center justify-center gap-1">
+                                          <span title={`${getWeatherDescription(weather?.hourlyWeatherCodes[index])}, ${Math.round(temperature)} °C`}>
+                                            <HourWeatherIcon className="h-3.5 w-3.5 shrink-0" />
+                                          </span>
+                                          {Math.round(temperature)} °C
+                                        </span>
+                                      )
+                                    })()
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <CalendarIcon className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 text-zinc-400" />
+                      )}
                       <div>
                         <h2 className="text-base sm:text-xl font-semibold leading-tight text-white">
                           {event.date.toLocaleDateString('nl-NL', {
