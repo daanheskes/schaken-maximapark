@@ -5,6 +5,7 @@ import { CalendarIcon, MessageCircle } from 'lucide-react'
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
 import { getSafeDisplayName } from '@/lib/utils'
+import { Switch } from '@ui/switch'
 
 export interface RatingOption {
   id: string
@@ -747,11 +748,10 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                       </Button>
                       {event.participants.some((participant) => participant.id === userId) && (
                         <label className="flex items-center gap-2 text-sm text-zinc-300">
-                          <input
-                            type="checkbox"
+                          <Switch
+                            aria-label="Ik neem schaakstukken mee"
                             checked={event.participants.find((participant) => participant.id === userId)?.hasPieces ?? false}
-                            onChange={(changeEvent) => void updatePiecesForRegistration(event.id, changeEvent.target.checked)}
-                            className="h-4 w-4 rounded border-zinc-700 bg-zinc-950 text-green-600 focus:ring-green-600"
+                            onCheckedChange={(checked) => void updatePiecesForRegistration(event.id, checked)}
                           />
                           Ik neem schaakstukken mee
                         </label>
@@ -777,7 +777,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                                     <>
                                       <span
                                         title={`${chatName} · ${rating}`}
-                                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[9px] font-bold ${
                                           rating === 'Beginner'
                                             ? 'bg-green-500 text-green-950'
                                             : rating === 'Gevorderd'
