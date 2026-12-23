@@ -564,8 +564,8 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                   <Badge variant="outline" className="mb-2 border-zinc-600 bg-zinc-900 text-zinc-300">Vorige week</Badge>
                 )}
                 <Card className={isPreviousWeek ? 'border-zinc-800 bg-zinc-950 hover:border-zinc-700 transition-colors' : 'border-zinc-800 bg-zinc-900 hover:border-zinc-700 transition-colors'}>
-                  <CardHeader className="pb-3 flex items-start justify-between gap-2 sm:gap-4">
-                    <div className="flex items-center gap-2 sm:gap-3">
+                  <CardHeader className={`relative pb-3 flex items-start justify-between gap-2 sm:gap-4 ${chatAvailable ? 'pr-28 sm:pr-32' : ''}`}>
+                    <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                       <CalendarIcon className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 text-zinc-400" />
                       <div>
                         <h2 className="text-base sm:text-xl font-semibold leading-tight text-white">
@@ -590,18 +590,18 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                           Aan het schaken • {event.participants.length} {event.participants.length === 1 ? 'speler' : 'spelers'}
                         </Badge>
                       )}
-                      {chatAvailable && (
-                        <Button
-                          variant="outline"
-                          onClick={() => setChatExpanded((current) => ({ ...current, [event.id]: !current[event.id] }))}
-                          aria-expanded={chatExpanded[event.id] ?? false}
-                          className="border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white"
-                        >
-                          <MessageCircle className="h-4 w-4" />
-                          Chat
-                        </Button>
-                      )}
                     </div>
+                    {chatAvailable && (
+                      <Button
+                        variant="outline"
+                        onClick={() => setChatExpanded((current) => ({ ...current, [event.id]: !current[event.id] }))}
+                        aria-expanded={chatExpanded[event.id] ?? false}
+                        className="absolute right-6 top-3 gap-1.5 border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                      >
+                        <span>Chat</span>
+                        <MessageCircle className="h-4 w-4" />
+                      </Button>
+                    )}
                   </CardHeader>
 
                   <CardContent>
@@ -791,7 +791,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                                         <span className="font-medium text-zinc-100">{chatName}</span>
                                         {message.user_id === userId && (
                                           <span className="ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold text-black" style={{ backgroundColor: '#f5c518' }}>
-                                            (Jij)
+                                            Jij
                                           </span>
                                         )}
                                         : {message.message}
@@ -805,7 +805,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                                 <span className="mr-2 text-xs not-italic text-zinc-500">{getChatTimestamp(message.created_at)}</span>
                                 {message.user_id === userId && (
                                   <span className="mr-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold not-italic text-black" style={{ backgroundColor: '#f5c518' }}>
-                                    (Jij)
+                                    Jij
                                   </span>
                                 )}
                                 {message.message}
