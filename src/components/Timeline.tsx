@@ -52,7 +52,7 @@ export interface TimelineProps {
   userId: string | null
   profile: { nickname: string; rating: 'Beginner' | 'Gevorderd' | 'Expert' } | null
   isAdmin: boolean
-  onRequireAuth: () => void
+  onRequireAuth: (eventId: string) => void
   onOpenAccount: () => void
 }
 
@@ -423,7 +423,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
 
   const toggleRegistration = async (eventId: string): Promise<void> => {
     if (!isAuthenticated || !userId) {
-      onRequireAuth()
+      onRequireAuth(eventId)
       return
     }
     if (!profile) {

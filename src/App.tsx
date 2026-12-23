@@ -10,6 +10,8 @@ interface Profile {
   rating: 'Beginner' | 'Gevorderd' | 'Expert'
 }
 
+const pendingRegistrationKey = 'pending-event-registration'
+
 function App() {
   const [userId, setUserId] = useState<string | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
@@ -51,12 +53,32 @@ function App() {
     return () => window.clearInterval(interval)
   }, [userId])
 
+  useEffect(() => {
+    if (!supabase || !userId) return
+
+    const pendingEventId = window.localStorage.getItem(pendingRegistrationKey)
+    if (!pendingEventId) return
+
+    void supabase
+      .from('registrations')
+      .upsert(
+        { event_id: pendingEventId, user_id: userId, has_pieces: false, has_clock: false },
+        { onConflict: 'event_id,user_id' }
+      )
+      .then(({ error }) => {
+        if (!error) window.localStorage.removeItem(pendingRegistrationKey)
+      })
+  }, [userId])
+
   const signOut = async (): Promise<void> => {
     await supabase?.auth.signOut()
   }
 
-  const signInWithGoogle = async (): Promise<void> => {
+  const signInWithGoogle = async (pendingEventId?: string): Promise<void> => {
     if (!supabase) return
+    if (pendingEventId) {
+      window.localStorage.setItem(pendingRegistrationKey, pendingEventId)
+    }
     await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: window.location.origin },
@@ -80,7 +102,7 @@ function App() {
           userId={userId}
           profile={profile}
           isAdmin={isAdmin}
-          onRequireAuth={() => void signInWithGoogle()}
+          onRequireAuth={(eventId) => void signInWithGoogle(eventId)}
           onOpenAccount={() => setAccountMode('edit')}
         />
       </main>
