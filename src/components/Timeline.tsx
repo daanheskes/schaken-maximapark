@@ -684,16 +684,19 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
             const cooldownSeconds = Math.min(10 * 60, Math.max(0, Math.ceil((cooldownUntil - now.getTime()) / 1000)))
 
             return (
-              <div key={event.id} className={`relative ${isPreviousWeek ? 'opacity-75' : ''}`}>
+              <div key={event.id} className="relative">
                 {showWeekMarker && (
-                  <div className="mb-3 flex items-center gap-3 text-xs font-medium uppercase tracking-wide text-zinc-400">
+                  <div className={`mb-3 flex items-center gap-3 text-xs font-medium uppercase tracking-wide text-zinc-400 ${isPreviousWeek ? 'opacity-75' : ''}`}>
                     <span>Week {week}</span>
                     <span className="h-px flex-1 bg-zinc-800" />
                     <span className="normal-case tracking-normal">{getWeekLabel(event.date)}</span>
                   </div>
                 )}
-                <div className="absolute -left-[30px] top-7 h-3 w-3 rounded-full border-2 border-zinc-950 bg-green-600" aria-hidden="true" />
-                <Card className={isPreviousWeek ? 'border-zinc-800 bg-zinc-950 hover:border-zinc-700 transition-colors' : 'border-zinc-800 bg-zinc-900 hover:border-zinc-700 transition-colors'}>
+                <div
+                  className={`absolute -left-[30px] top-7 h-3 w-3 rounded-full border-2 border-zinc-950 opacity-100 ${isPreviousWeek ? 'bg-zinc-500' : 'bg-green-600'}`}
+                  aria-hidden="true"
+                />
+                <Card className={isPreviousWeek ? 'border-zinc-800 bg-zinc-950 opacity-75 hover:border-zinc-700 transition-colors' : 'border-zinc-800 bg-zinc-900 hover:border-zinc-700 transition-colors'}>
                   <CardHeader className={`relative pb-3 ${chatAvailable ? 'pr-28 sm:pr-32' : ''}`}>
                     <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                       <CalendarIcon className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 text-zinc-400" />
