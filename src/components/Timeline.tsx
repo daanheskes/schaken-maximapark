@@ -200,6 +200,9 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
   const [chatCooldownUntil, setChatCooldownUntil] = useState<Record<string, number>>({})
   const [chatExpanded, setChatExpanded] = useState<Record<string, boolean>>({})
   const chatScrollRefs = useRef<Record<string, HTMLDivElement | null>>({})
+  const initializeRequestRef = useRef(0)
+  const pendingPiecesRef = useRef(new Map<string, boolean>())
+  const pendingClocksRef = useRef(new Map<string, boolean>())
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(new Date()), 1000)
@@ -239,6 +242,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
   }, [openParticipantDetails])
 
   const initializeEvents = useCallback(async (): Promise<void> => {
+    const requestId = ++initializeRequestRef.current
     const upcoming = getNextSundays(4)
     const previousSunday = getPreviousSunday()
     const initialEvents: EventItem[] = [
@@ -339,6 +343,24 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
       }
     }
 
+    if (requestId !== initializeRequestRef.current) return
+
+    initialEvents.forEach((event) => {
+      event.participants.forEach((participant) => {
+        const key = `${event.id}:${participant.id}`
+        const pendingPieces = pendingPiecesRef.current.get(key)
+        if (pendingPieces !== undefined) {
+          if (participant.hasPieces === pendingPieces) pendingPiecesRef.current.delete(key)
+          else participant.hasPieces = pendingPieces
+        }
+        const pendingClock = pendingClocksRef.current.get(key)
+        if (pendingClock !== undefined) {
+          if (participant.hasClock === pendingClock) pendingClocksRef.current.delete(key)
+          else participant.hasClock = pendingClock
+        }
+      })
+    })
+
     setEvents(initialEvents)
   }, [isAdmin])
 
@@ -424,6 +446,8 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
   const updatePiecesForRegistration = async (eventId: string, hasPieces: boolean): Promise<void> => {
     if (!isAuthenticated || !userId || !supabase) return
 
+    const key = `${eventId}:${userId}`
+    pendingPiecesRef.current.set(key, hasPieces)
     setEvents((current) => current.map((event) => event.id === eventId
       ? {
           ...event,
@@ -440,6 +464,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
       .eq('user_id', userId)
 
     if (error) {
+      pendingPiecesRef.current.delete(key)
       setEvents((current) => current.map((event) => event.id === eventId
         ? {
             ...event,
@@ -452,11 +477,14 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
       return
     }
     setLoadError(null)
+    await initializeEvents()
   }
 
   const updateClockForRegistration = async (eventId: string, hasClock: boolean): Promise<void> => {
     if (!isAuthenticated || !userId || !supabase) return
 
+    const key = `${eventId}:${userId}`
+    pendingClocksRef.current.set(key, hasClock)
     setEvents((current) => current.map((event) => event.id === eventId
       ? {
           ...event,
@@ -473,6 +501,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
       .eq('user_id', userId)
 
     if (error) {
+      pendingClocksRef.current.delete(key)
       setEvents((current) => current.map((event) => event.id === eventId
         ? {
             ...event,
@@ -485,6 +514,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
       return
     }
     setLoadError(null)
+    await initializeEvents()
   }
 
   const setAttended = async (eventId: string, userId: string, attended: boolean): Promise<void> => {
