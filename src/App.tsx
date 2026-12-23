@@ -79,6 +79,7 @@ function App() {
           isAuthenticated={Boolean(userId)}
           userId={userId}
           profile={profile}
+          isAdmin={isAdmin}
           onRequireAuth={() => void signInWithGoogle()}
           onOpenAccount={() => setAccountMode('edit')}
         />

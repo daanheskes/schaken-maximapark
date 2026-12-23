@@ -18,6 +18,7 @@ export interface Participant {
   rating?: string
   org?: string
   hasPieces: boolean
+  attended?: boolean
 }
 
 export interface EventItem {
@@ -37,6 +38,7 @@ export interface TimelineProps {
   isAuthenticated: boolean
   userId: string | null
   profile: { nickname: string; rating: 'Beginner' | 'Gevorderd' | 'Expert' } | null
+  isAdmin: boolean
   onRequireAuth: () => void
   onOpenAccount: () => void
 }
@@ -74,10 +76,21 @@ const getNextSundays = (count: number): SundaySlot[] => {
   return result
 }
 
+const getPreviousSunday = (): Date => {
+  const today = new Date()
+  const previous = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  const daysSinceSunday = previous.getDay() === 0 ? 7 : previous.getDay()
+  previous.setDate(previous.getDate() - daysSinceSunday)
+  return previous
+}
+
 const getEventStart = (event: EventItem): Date => {
   const [hour, minute] = event.time.split(':').map(Number)
   return new Date(event.date.getFullYear(), event.date.getMonth(), event.date.getDate(), hour, minute)
 }
+
+const isRegistrationClosed = (event: EventItem, now: Date): boolean =>
+  now.getTime() >= getEventStart(event).getTime()
 
 const getCountdownLabel = (event: EventItem, now: Date): string => {
   const eventStart = getEventStart(event)
@@ -137,11 +150,13 @@ const ratingDotClasses: Record<PlayerRating, string> = {
   Expert: 'bg-red-500',
 }
 
-export default function Timeline({ isAuthenticated, userId, profile, onRequireAuth, onOpenAccount }: TimelineProps): React.JSX.Element {
+export default function Timeline({ isAuthenticated, userId, profile, isAdmin, onRequireAuth, onOpenAccount }: TimelineProps): React.JSX.Element {
   const [events, setEvents] = useState<EventItem[]>([])
   const [openParticipantDetails, setOpenParticipantDetails] = useState<Set<string>>(new Set())
   const [now, setNow] = useState(() => new Date())
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [adminEventId, setAdminEventId] = useState<string | null>(null)
+  const [adminBusyUserId, setAdminBusyUserId] = useState<string | null>(null)
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(new Date()), 60 * 1000)
@@ -174,18 +189,28 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
 
   const initializeEvents = useCallback(async (): Promise<void> => {
     const upcoming = getNextSundays(4)
-    const initialEvents: EventItem[] = upcoming.map(({ date }) => ({
-      id: `event-${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`,
-      date,
-      time: '11:00',
-      note: '',
-      participants: [],
-    }))
+    const previousSunday = getPreviousSunday()
+    const initialEvents: EventItem[] = [
+      {
+        id: `event-${previousSunday.getFullYear()}-${String(previousSunday.getMonth() + 1).padStart(2, '0')}-${String(previousSunday.getDate()).padStart(2, '0')}`,
+        date: previousSunday,
+        time: '11:00',
+        note: '',
+        participants: [],
+      },
+      ...upcoming.map(({ date }) => ({
+        id: `event-${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`,
+        date,
+        time: '11:00',
+        note: '',
+        participants: [],
+      })),
+    ]
     if (supabase) {
       const eventIds = initialEvents.map((event) => event.id)
       const { data: registrations, error: registrationsError } = await supabase
         .from('registrations')
-        .select('event_id,user_id,has_pieces')
+        .select('event_id,user_id,has_pieces,attended')
         .in('event_id', eventIds)
 
       if (registrationsError) {
@@ -218,6 +243,7 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                 isRegistered: true,
                 rating: participantProfile?.rating,
                 hasPieces: registration.has_pieces,
+                attended: registration.attended,
               }
             })
         })
@@ -272,6 +298,10 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
     if (!supabase) return
 
     const event = events.find((item) => item.id === eventId)
+    if (event && isRegistrationClosed(event, new Date()) && !event.participants.some((participant) => participant.id === userId)) {
+      setLoadError('Inschrijven is niet meer mogelijk vanaf het starttijdstip van het speelmoment.')
+      return
+    }
     const isRegistered = event?.participants.some((participant) => participant.id === userId)
     if (isRegistered) {
       const { error } = await supabase
@@ -316,6 +346,57 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
     await initializeEvents()
   }
 
+  const setAttended = async (eventId: string, userId: string, attended: boolean): Promise<void> => {
+    if (!supabase) return
+    setAdminBusyUserId(userId)
+    const { error } = await supabase
+      .from('registrations')
+      .update({ attended })
+      .eq('event_id', eventId)
+      .eq('user_id', userId)
+    setAdminBusyUserId(null)
+    if (error) {
+      setLoadError(`Aanwezigheid bevestigen is mislukt: ${error.message}`)
+      return
+    }
+    await initializeEvents()
+  }
+
+  const kickParticipant = async (eventId: string, participant: Participant): Promise<void> => {
+    if (!supabase || !window.confirm(`${participant.name} verwijderen uit dit speelmoment?`)) return
+    setAdminBusyUserId(participant.id)
+    const { error } = await supabase
+      .from('registrations')
+      .delete()
+      .eq('event_id', eventId)
+      .eq('user_id', participant.id)
+    setAdminBusyUserId(null)
+    if (error) {
+      setLoadError(`Speler verwijderen is mislukt: ${error.message}`)
+      return
+    }
+    await initializeEvents()
+  }
+
+  const banParticipant = async (participant: Participant): Promise<void> => {
+    if (!supabase || !window.confirm(`${participant.name} permanent verbannen?`)) return
+    setAdminBusyUserId(participant.id)
+    const reason = window.prompt('Reden voor de ban (optioneel):')
+    if (reason === null) {
+      setAdminBusyUserId(null)
+      return
+    }
+    const { error } = await supabase.functions.invoke('admin-actions', {
+      body: { action: 'ban', targetUserId: participant.id, reason },
+    })
+    setAdminBusyUserId(null)
+    if (error) {
+      setLoadError(`Speler verbannen is mislukt: ${error.message}`)
+      return
+    }
+    await initializeEvents()
+  }
+
   return (
     <div className="max-w-3xl mx-auto">
       <div className="flex justify-between items-center mb-6">
@@ -335,9 +416,17 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
             const week = getIsoWeek(event.date)
             const previousWeek = index > 0 ? getIsoWeek(sortedEvents[index - 1].date) : null
             const showWeekMarker = previousWeek !== week
+            const isPreviousWeek = event.date.getTime() === getPreviousSunday().getTime()
+            const isOnEventDay =
+              event.date.getFullYear() === now.getFullYear() &&
+              event.date.getMonth() === now.getMonth() &&
+              event.date.getDate() === now.getDate()
+            const minutesNow = now.getHours() * 60 + now.getMinutes()
+            const isPlayingNow = isOnEventDay && minutesNow >= 11 * 60 && minutesNow <= 13 * 60 && event.participants.length > 0
+            const registrationClosed = isRegistrationClosed(event, now)
 
             return (
-              <div key={event.id} className="relative">
+              <div key={event.id} className={`relative ${isPreviousWeek ? 'opacity-75' : ''}`}>
                 {showWeekMarker && (
                   <div className="mb-3 flex items-center gap-3 text-xs font-medium uppercase tracking-wide text-zinc-400">
                     <span>Week {week}</span>
@@ -346,7 +435,10 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                   </div>
                 )}
                 <div className="absolute -left-[30px] top-7 h-3 w-3 rounded-full border-2 border-zinc-950 bg-green-600" aria-hidden="true" />
-                <Card className="border-zinc-800 bg-zinc-900 hover:border-zinc-700 transition-colors">
+                {isPreviousWeek && (
+                  <Badge variant="outline" className="mb-2 border-zinc-600 bg-zinc-900 text-zinc-300">Vorige week</Badge>
+                )}
+                <Card className={isPreviousWeek ? 'border-zinc-800 bg-zinc-950 hover:border-zinc-700 transition-colors' : 'border-zinc-800 bg-zinc-900 hover:border-zinc-700 transition-colors'}>
                   <CardHeader className="pb-3 flex items-start justify-between gap-2 sm:gap-4">
                     <div className="flex items-center gap-2 sm:gap-3">
                       <CalendarIcon className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 text-zinc-400" />
@@ -362,9 +454,14 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                         {event.note && <p className="text-zinc-400 text-sm">{event.note}</p>}
                       </div>
                     </div>
-                    {index === 0 && (
+                    {index === 0 && !isPreviousWeek && (
                       <Badge className="shrink-0 border-green-600/50 bg-green-950/70 px-2 py-0.5 text-xs text-green-300 sm:px-2.5 sm:py-1">
                         {getCountdownLabel(event, now)}
+                      </Badge>
+                    )}
+                    {isPlayingNow && (
+                      <Badge className="shrink-0 border-green-600/50 bg-green-950/70 text-green-300">
+                        Aan het schaken • {event.participants.length} {event.participants.length === 1 ? 'speler' : 'spelers'}
                       </Badge>
                     )}
                   </CardHeader>
@@ -499,13 +596,14 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                       <Button
                         type="button"
                         onClick={() => void toggleRegistration(event.id)}
+                        disabled={registrationClosed && !event.participants.some((participant) => participant.id === userId)}
                         className={`font-[700] ${event.participants.some((participant) => participant.id === userId)
                           ? 'bg-red-600 hover:bg-red-700 text-white'
                           : 'bg-green-600 hover:bg-green-700 text-white'}`}
                       >
                         {event.participants.some((participant) => participant.id === userId)
                           ? 'Uitschrijven'
-                          : 'Inschrijven'}
+                          : registrationClosed ? 'Inschrijven gesloten' : 'Inschrijven'}
                       </Button>
                       {event.participants.some((participant) => participant.id === userId) && (
                         <label className="flex items-center gap-2 text-sm text-zinc-300">
@@ -519,6 +617,49 @@ export default function Timeline({ isAuthenticated, userId, profile, onRequireAu
                         </label>
                       )}
                     </div>
+                    {isAdmin && (
+                      <div className="mt-4 border-t border-zinc-800 pt-3">
+                        <Button variant="outline" onClick={() => setAdminEventId(adminEventId === event.id ? null : event.id)}>
+                          Beheer dit speelmoment
+                        </Button>
+                        {adminEventId === event.id && (
+                          <div className="mt-3 grid gap-2">
+                            {event.participants.map((participant) => (
+                              <div key={participant.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800 p-2">
+                                <label className="flex items-center gap-2 text-sm text-zinc-300">
+                                  <input
+                                    type="checkbox"
+                                    checked={participant.attended ?? false}
+                                    disabled={adminBusyUserId === participant.id}
+                                    onChange={(changeEvent) => void setAttended(event.id, participant.id, changeEvent.target.checked)}
+                                    className="h-4 w-4 rounded border-zinc-700 bg-zinc-950 text-green-600"
+                                  />
+                                  {participant.name} · aanwezig
+                                </label>
+                                <div className="flex gap-2">
+                                  <Button
+                                    variant="outline"
+                                    disabled={adminBusyUserId === participant.id}
+                                    onClick={() => void kickParticipant(event.id, participant)}
+                                  >
+                                    Kick
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    className="border-red-800 text-red-300"
+                                    disabled={adminBusyUserId === participant.id}
+                                    onClick={() => void banParticipant(participant)}
+                                  >
+                                    Verbannen
+                                  </Button>
+                                </div>
+                              </div>
+                            ))}
+                            {event.participants.length === 0 && <p className="text-sm text-zinc-400">Geen ingeschreven spelers.</p>}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               </div>
