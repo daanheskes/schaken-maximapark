@@ -15,6 +15,20 @@ const mostCommon = (values: number[]): number | undefined => {
   return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
 }
 
+const serializeError = (error: unknown): unknown => {
+  if (error instanceof Error) return { message: error.message, name: error.name }
+  if (error && typeof error === 'object') {
+    const value = error as Record<string, unknown>
+    return {
+      message: value.message ?? value.error ?? value.details ?? String(error),
+      code: value.code,
+      details: value.details,
+      hint: value.hint,
+    }
+  }
+  return { message: String(error) }
+}
+
 serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
@@ -63,7 +77,10 @@ serve(async (request) => {
     }
 
     const pastEvents = toRefresh.filter((event) => event.date < today)
-    const futureEvents = toRefresh.filter((event) => event.date >= today)
+    const todayUtc = Date.parse(`${today}T00:00:00Z`)
+    const forecastEnd = new Date(todayUtc + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    const futureEvents = toRefresh.filter((event) => event.date >= today && event.date <= forecastEnd)
+    const outsideForecastWindow = toRefresh.filter((event) => event.date > forecastEnd)
 
     const fetchRange = async (rangeEvents: Array<{ id: string; date: string }>, endpoint: string, past: boolean) => {
       if (!rangeEvents.length) return
@@ -129,11 +146,15 @@ serve(async (request) => {
     await fetchRange(futureEvents, 'https://api.open-meteo.com/v1/forecast', false)
     await fetchRange(pastEvents, 'https://archive-api.open-meteo.com/v1/archive', true)
 
-    return new Response(JSON.stringify({ updated: toRefresh.length }), {
+    return new Response(JSON.stringify({
+      updated: futureEvents.length + pastEvents.length,
+      outsideForecastWindow: outsideForecastWindow.map((event) => event.id),
+    }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   } catch (error) {
-    return new Response(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }), {
+    console.error(error)
+    return new Response(JSON.stringify({ error: serializeError(error) }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })

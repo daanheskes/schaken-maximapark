@@ -261,6 +261,8 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
   const [chatCooldownUntil, setChatCooldownUntil] = useState<Record<string, number>>({})
   const [chatExpanded, setChatExpanded] = useState<Record<string, boolean>>({})
   const [weatherPopoverEventId, setWeatherPopoverEventId] = useState<string | null>(null)
+  const [weatherPopoverHoveredEventId, setWeatherPopoverHoveredEventId] = useState<string | null>(null)
+  const [weatherPopoverDismissedEventId, setWeatherPopoverDismissedEventId] = useState<string | null>(null)
   const chatScrollRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const initializeRequestRef = useRef(0)
   const pendingPiecesRef = useRef(new Map<string, boolean>())
@@ -846,6 +848,8 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                 : weather.hourlyPrecipitationProbability.some((probability) => probability > 0)
                   || weather.hourlyPrecipitation.some((amount) => amount > 0.1)
             )
+            const weatherPopoverVisible = weatherPopoverEventId === event.id
+              || (weatherPopoverHoveredEventId === event.id && weatherPopoverDismissedEventId !== event.id)
             const ownLatestChat = chatMessages
               .filter((message) => message.event_id === event.id && message.user_id === userId && message.kind === 'preset')
               .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
@@ -872,10 +876,34 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                   <CardHeader className={`relative pb-3 ${chatAvailable ? 'pr-28 sm:pr-32' : ''}`}>
                     <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                       {weatherDetails != null ? (
-                        <div className="group/weather relative shrink-0" data-weather-popover={event.id}>
+                        <div
+                          className="group/weather relative shrink-0"
+                          data-weather-popover={event.id}
+                          onMouseEnter={() => {
+                            setWeatherPopoverHoveredEventId(event.id)
+                            setWeatherPopoverDismissedEventId((current) => current === event.id ? null : current)
+                          }}
+                          onMouseLeave={() => {
+                            setWeatherPopoverHoveredEventId((current) => current === event.id ? null : current)
+                            setWeatherPopoverDismissedEventId((current) => current === event.id ? null : current)
+                          }}
+                          onFocus={() => setWeatherPopoverHoveredEventId(event.id)}
+                          onBlur={(focusEvent) => {
+                            if (focusEvent.currentTarget.contains(focusEvent.relatedTarget as Node | null)) return
+                            setWeatherPopoverHoveredEventId((current) => current === event.id ? null : current)
+                          }}
+                        >
                           <button
                             type="button"
-                            onClick={() => setWeatherPopoverEventId((current) => current === event.id ? null : event.id)}
+                            onClick={() => {
+                              if (weatherPopoverEventId === event.id) {
+                                setWeatherPopoverEventId(null)
+                                setWeatherPopoverDismissedEventId(event.id)
+                                return
+                              }
+                              setWeatherPopoverEventId(event.id)
+                              setWeatherPopoverDismissedEventId(null)
+                            }}
                             aria-expanded={weatherPopoverEventId === event.id}
                             aria-label={`Weersverwachting voor 11:00 tot 13:00: ${weatherDetails}`}
                             className={`flex items-center gap-1 rounded-md px-1.5 py-1 ${
@@ -884,9 +912,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                               weatherPopoverEventId === event.id ? 'bg-zinc-700/80 ring-1 ring-zinc-600' : ''
                             }`}
                           >
-                            <span
-                              title={`${weatherDescription}, ${weather?.temperature != null ? `${Math.round(weather.temperature)} °C` : 'temperatuur onbekend'}`}
-                            >
+                            <span>
                               <WeatherIcon className="h-5 w-5" />
                             </span>
                             {weather?.temperature != null && (
@@ -894,15 +920,15 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                             )}
                           </button>
                           <div
-                            className={`absolute left-0 top-full z-[100] mt-2 w-72 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-3 text-sm shadow-2xl transition-opacity group-hover/weather:opacity-100 group-focus-within/weather:opacity-100 ${
-                              weatherPopoverEventId === event.id ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
+                            className={`absolute left-0 top-full z-[100] mt-2 w-72 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-3 text-sm shadow-2xl transition-opacity ${
+                              weatherPopoverVisible ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
                             }`}
                             role="tooltip"
                           >
                             <p className="mb-1 font-medium text-zinc-200">Weersverwachting 11:00–13:00</p>
                             <p className="text-zinc-300">
                               {rainExpected
-                                ? `${weather?.isPast ? 'Neerslag gemeten' : 'Neerslag verwacht'}${weather && !weather.isPast && weatherProbability != null ? ` · ${Math.round(weatherProbability)}% kans` : ''}${weatherAmount ? ` · ${weatherAmount}` : ''}`
+                                ? `${weather?.isPast ? 'Neerslag gemeten' : 'Neerslag verwacht'}${weather && !weather.isPast && weatherProbability != null ? ` · ${Math.round(weatherProbability)}% kans` : ''}`
                                 : rainConcern
                                   ? `${weather?.isPast ? 'Neerslag gemeten' : 'Neerslag mogelijk'}${weather && !weather.isPast && weatherProbability != null ? ` · ${Math.round(weatherProbability)}% kans` : ''}`
                                   : weatherDescription}
@@ -923,10 +949,10 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
                                       : `${Math.max(value > 0 ? 12 : 3, value)}%`
                                     const label = weather?.isPast
                                       ? `${amount.toFixed(1).replace('.', ',')} mm`
-                                      : `${Math.round(probability)}%`
+                                      : `${Math.round(probability)}% · ${amount.toFixed(1).replace('.', ',')} mm`
                                     return (
                                       <div key={hour} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
-                                        <span className="text-[10px] text-zinc-300">{label}</span>
+                                        <span className="whitespace-nowrap text-[9px] text-zinc-300">{label}</span>
                                         <div
                                           className={value > 0 ? 'w-full rounded-sm bg-sky-500' : 'w-full rounded-sm bg-zinc-600'}
                                           style={{ height }}

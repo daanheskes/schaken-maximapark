@@ -13,3 +13,6 @@ create policy "Weather cache is readable by everyone"
 
 grant select on table public.weather_cache to anon, authenticated;
 revoke insert, update, delete on table public.weather_cache from anon, authenticated;
+
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table public.weather_cache to service_role;
