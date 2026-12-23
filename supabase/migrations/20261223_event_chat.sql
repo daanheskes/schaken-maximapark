@@ -37,7 +37,7 @@ declare
   v_start timestamptz;
 begin
   if auth.uid() is null then raise exception 'Not authenticated'; end if;
-  if p_message not in ('Ik ben er zeker bij!', 'Ik kom wat later...', 'Ik kom niet meer...') then raise exception 'Ongeldig bericht'; end if;
+  if p_message not in ('Ik ben er vandaag bij!', 'Ik ben er binnen 10 minuten...', 'Ik kom vandaag wat later...', 'Ik kom helaas niet meer.') then raise exception 'Ongeldig bericht'; end if;
 
   v_start := (substring(p_event_id from 7) || ' 11:00')::timestamp at time zone 'Europe/Amsterdam';
   if now() < v_start - interval '2 hours' or now() > v_start + interval '30 minutes' then
@@ -53,7 +53,7 @@ begin
     raise exception 'Cooldown';
   end if;
 
-  if p_message = 'Ik kom niet meer...' then
+  if p_message = 'Ik kom helaas niet meer.' then
     delete from public.registrations where event_id = p_event_id and user_id = auth.uid();
   else
     insert into public.event_chat_messages(event_id, user_id, message, kind)
@@ -70,7 +70,7 @@ set search_path = public
 as $$
 begin
   if auth.uid() is null then raise exception 'Not authenticated'; end if;
-  if p_message not in ('Ik ben er zeker bij!', 'Ik kom wat later...', 'Ik kom niet meer...') then raise exception 'Ongeldig bericht'; end if;
+  if p_message not in ('Ik ben er vandaag bij!', 'Ik ben er binnen 10 minuten...', 'Ik kom vandaag wat later...', 'Ik kom helaas niet meer.') then raise exception 'Ongeldig bericht'; end if;
   if not coalesce(p_test, false) then
     perform public.post_event_chat_message(p_event_id, p_message);
     return;
@@ -83,7 +83,7 @@ begin
   ) then
     raise exception 'Cooldown';
   end if;
-  if p_message = 'Ik kom niet meer...' then
+  if p_message = 'Ik kom helaas niet meer.' then
     delete from public.registrations where event_id = p_event_id and user_id = auth.uid();
     delete from public.event_chat_messages
     where event_id = p_event_id and user_id = auth.uid() and kind = 'withdrawal';

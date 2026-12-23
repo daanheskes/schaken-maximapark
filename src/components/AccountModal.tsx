@@ -120,7 +120,7 @@ export default function AccountModal({ open, mode, userId, onClose, onSaved, onD
           ) : (
             <div className="grid gap-3 rounded-md border border-red-900 bg-red-950/40 p-3">
               <p className="text-sm text-red-100">
-                Je account wordt geanonimiseerd en je huidige aanmeldingen worden verwijderd. Je gebruikers-ID blijft behouden.
+                Je account wordt geanonimiseerd: je naam wordt "Verwijderd", je e-mailadres wordt verborgen en je huidige aanmeldingen worden verwijderd. Je gebruikers-ID blijft behouden. Bij een nieuwe login wordt je e-mailadres automatisch hersteld.
               </p>
               <label className="grid gap-1.5 text-sm text-zinc-300">
                 Typ je gebruikersnaam ({getSafeDisplayName(nickname) || 'laden...'}) ter bevestiging

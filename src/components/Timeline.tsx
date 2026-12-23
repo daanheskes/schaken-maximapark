@@ -108,7 +108,12 @@ const isChatOpen = (event: EventItem, now: Date): boolean => {
   return now.getTime() >= start - 2 * 60 * 60 * 1000 && now.getTime() <= start + 30 * 60 * 1000
 }
 
-const presetMessages = ['Ik ben er zeker bij!', 'Ik kom wat later...', 'Ik kom niet meer...']
+const presetMessages = [
+  'Ik ben er vandaag bij!',
+  'Ik ben er binnen 10 minuten...',
+  'Ik kom vandaag wat later...',
+  'Ik kom helaas niet meer.',
+]
 
 const getCountdownLabel = (event: EventItem, now: Date): string => {
   const eventStart = getEventStart(event)
@@ -502,7 +507,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, on
     setChatCooldownUntil((current) => ({ ...current, [eventId]: Date.now() + 10 * 60 * 1000 }))
     setChatSelectedMessage((current) => ({ ...current, [eventId]: '' }))
     setNow(new Date())
-    if (message === 'Ik kom niet meer...') {
+    if (message === 'Ik kom helaas niet meer.') {
       await initializeEvents()
       return
     }
