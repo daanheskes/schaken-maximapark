@@ -1078,7 +1078,6 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, se
                                     const probFactor = 0.25 + 0.75 * Math.min(1, Math.max(0, probability / 100))
                                     const impactScore = amount <= 0.1 ? 0 : mmFactor * probFactor
                                     const hasProbSignal = !weather?.isPast && amount <= 0.1 && probability >= 35
-                                    const hasActivity = weather?.isPast ? amount > 0.1 : impactScore > 0 || hasProbSignal
                                     const heightPercent = weather?.isPast
                                       ? amount > 0.1
                                         ? Math.max(8, Math.min(100, Math.sqrt(amount / 5) * 100))
