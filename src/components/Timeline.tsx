@@ -981,12 +981,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, se
               ? ` · ${Math.round(weather.temperature)} °C`
               : ''
             const WeatherIcon = getWeatherIcon(averageWeatherCode, rainExpected)
-            const showHourlyPrecipitationChart = weather != null && (
-              weather.isPast
-                ? weather.hourlyPrecipitation.some((amount) => amount > 0.1)
-                : weather.hourlyPrecipitationProbability.some((probability) => probability > 0)
-                  || weather.hourlyPrecipitation.some((amount) => amount > 0.1)
-            )
+            const showHourlyPrecipitationChart = weather != null
             const weatherPopoverVisible = weatherPopoverEventId === event.id
               || (weatherPopoverHoveredEventId === event.id && weatherPopoverDismissedEventId !== event.id)
             const ownLatestChat = chatMessages
@@ -1001,7 +996,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, se
             return (
               <div key={event.id} className="relative">
                 {showWeekMarker && (
-                  <div className={`mb-3 flex items-center gap-3 text-xs font-medium uppercase tracking-wide text-zinc-400 ${isPreviousWeek ? 'opacity-75' : ''}`}>
+                  <div className={`mb-3 flex items-center gap-3 text-xs font-medium uppercase tracking-wide text-zinc-400`}>
                     <span>Week {week}</span>
                     <span className="h-px flex-1 bg-zinc-800" />
                     <span className="normal-case tracking-normal">{getWeekLabel(event.date)}</span>
@@ -1011,7 +1006,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, se
                   className={`absolute -left-[30px] top-7 h-3 w-3 rounded-full border-2 border-zinc-950 opacity-100 ${isPreviousWeek ? 'bg-zinc-500' : 'bg-green-600'}`}
                   aria-hidden="true"
                 />
-                <Card id={`event-${event.id}`} className={`relative ${weatherPopoverEventId === event.id ? 'z-[100]' : 'z-0'} hover:z-[100] focus-within:z-[100] ${isPreviousWeek ? 'border-zinc-800 bg-zinc-950 opacity-75 hover:border-zinc-700 transition-colors' : 'border-zinc-800 bg-zinc-900 hover:border-zinc-700 transition-colors'}`}>
+                <Card id={`event-${event.id}`} className={`relative ${weatherPopoverEventId === event.id ? 'z-[100]' : 'z-0'} hover:z-[100] focus-within:z-[100] ${isPreviousWeek ? 'border-zinc-800 bg-zinc-950 hover:border-zinc-700 transition-colors' : 'border-zinc-800 bg-zinc-900 hover:border-zinc-700 transition-colors'}`}>
                   <CardHeader className={`relative pb-3 ${chatAvailable ? 'pr-28 sm:pr-32' : ''}`}>
                     <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                       {weatherDetails != null ? (
@@ -1059,8 +1054,8 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, se
                             )}
                           </button>
                           <div
-                            className={`absolute left-0 top-full z-[100] mt-2 w-72 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-3 text-sm shadow-2xl transition-opacity ${
-                              weatherPopoverVisible ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
+                            className={`absolute left-0 top-full z-[100] mt-2 w-72 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-3 text-sm shadow-2xl ${
+                              weatherPopoverVisible ? 'pointer-events-auto block' : 'pointer-events-none hidden'
                             }`}
                             role="tooltip"
                           >
@@ -1079,10 +1074,28 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, se
                                   {['11:00', '12:00', '13:00'].map((hour, index) => {
                                     const amount = weather?.hourlyPrecipitation[index] ?? 0
                                     const probability = weather?.hourlyPrecipitationProbability[index] ?? 0
-                                    const value = weather?.isPast ? amount : (probability > 0 ? probability : amount)
-                                    const height = weather?.isPast
-                                      ? `${Math.max(3, Math.min(100, amount * 28))}%`
-                                      : `${Math.max(value > 0 ? 12 : 3, value)}%`
+                                    const mmFactor = Math.min(1, Math.sqrt(Math.max(0, amount) / 5))
+                                    const probFactor = 0.25 + 0.75 * Math.min(1, Math.max(0, probability / 100))
+                                    const impactScore = amount <= 0.1 ? 0 : mmFactor * probFactor
+                                    const hasProbSignal = !weather?.isPast && amount <= 0.1 && probability >= 35
+                                    const hasActivity = weather?.isPast ? amount > 0.1 : impactScore > 0 || hasProbSignal
+                                    const heightPercent = weather?.isPast
+                                      ? amount > 0.1
+                                        ? Math.max(8, Math.min(100, Math.sqrt(amount / 5) * 100))
+                                        : 3
+                                      : impactScore > 0
+                                        ? Math.max(8, Math.min(100, impactScore * 100))
+                                        : hasProbSignal
+                                          ? 10
+                                          : 3
+                                    const height = `${heightPercent}%`
+                                    const barClass = impactScore > 0
+                                      ? probability >= 60
+                                        ? 'w-full rounded-sm bg-sky-500'
+                                        : 'w-full rounded-sm bg-sky-500/55'
+                                      : hasProbSignal
+                                        ? 'w-full rounded-sm bg-zinc-500/70'
+                                        : 'w-full rounded-sm bg-zinc-600'
                                     const label = weather?.isPast
                                       ? `${amount.toFixed(1).replace('.', ',')} mm`
                                       : `${Math.round(probability)}% · ${amount.toFixed(1).replace('.', ',')} mm`
@@ -1090,7 +1103,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, se
                                       <div key={hour} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
                                         <span className="whitespace-nowrap text-[9px] text-zinc-300">{label}</span>
                                         <div
-                                          className={value > 0 ? 'w-full rounded-sm bg-sky-500' : 'w-full rounded-sm bg-zinc-600'}
+                                          className={barClass}
                                           style={{ height }}
                                           title={`${hour}: ${label}`}
                                         />
@@ -1100,19 +1113,21 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, se
                                   })}
                                 </div>
                                 <div className="mt-2 grid grid-cols-3 gap-2 text-xs text-zinc-400">
-                                  {(weather?.hourlyTemperatures ?? []).map((temperature, index) => (
-                                    (() => {
-                                      const HourWeatherIcon = getWeatherIcon(weather?.hourlyWeatherCodes[index], (weather?.hourlyPrecipitation[index] ?? 0) > 0.1)
-                                      return (
-                                        <span key={index} className="flex items-center justify-center gap-1">
-                                          <span title={`${getWeatherDescription(weather?.hourlyWeatherCodes[index])}, ${Math.round(temperature)} °C`}>
-                                            <HourWeatherIcon className="h-3.5 w-3.5 shrink-0" />
-                                          </span>
-                                          {Math.round(temperature)} °C
+                                  {[0, 1, 2].map((index) => {
+                                    const temperature = weather?.hourlyTemperatures[index]
+                                    const HourWeatherIcon = getWeatherIcon(
+                                      weather?.hourlyWeatherCodes[index],
+                                      (weather?.hourlyPrecipitation[index] ?? 0) > 0.1
+                                    )
+                                    return (
+                                      <span key={index} className="flex items-center justify-center gap-1">
+                                        <span title={temperature != null ? `${getWeatherDescription(weather?.hourlyWeatherCodes[index])}, ${Math.round(temperature)} °C` : undefined}>
+                                          <HourWeatherIcon className="h-3.5 w-3.5 shrink-0" />
                                         </span>
-                                      )
-                                    })()
-                                  ))}
+                                        {temperature != null ? `${Math.round(temperature)} °C` : '–'}
+                                      </span>
+                                    )
+                                  })}
                                 </div>
                               </div>
                             )}
