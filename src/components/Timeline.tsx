@@ -390,7 +390,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, se
 
       const today = new Date()
       const todayDay = new Date(today.getFullYear(), today.getMonth(), today.getDate())
-      const freshCutoff = Date.now() - 2 * 60 * 60 * 1000
+      const freshCutoff = Date.now() - 1 * 60 * 60 * 1000
       const cached = Object.fromEntries(
         (rows ?? [])
           .filter((row) => {
