@@ -89,7 +89,7 @@ const getNextSundays = (count: number): SundaySlot[] => {
 
   const nextSunday = new Date(today.getFullYear(), today.getMonth(), today.getDate())
   const dayOfWeek = nextSunday.getDay()
-  const [startHour, startMinute] = '11:00'.split(':').map(Number)
+  const [startHour, startMinute] = '13:00'.split(':').map(Number)
   const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate(), startHour, startMinute)
 
   if (dayOfWeek === 0 && today < todayStart) {
@@ -492,14 +492,14 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, se
       {
         id: `event-${previousSunday.getFullYear()}-${String(previousSunday.getMonth() + 1).padStart(2, '0')}-${String(previousSunday.getDate()).padStart(2, '0')}`,
         date: previousSunday,
-        time: '11:00',
+        time: '13:00',
         note: '',
         participants: [],
       },
       ...upcoming.map(({ date }) => ({
         id: `event-${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`,
         date,
-        time: '11:00',
+        time: '13:00',
         note: '',
         participants: [],
       })),
@@ -518,7 +518,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, se
           initialEvents.push({
             id: selectedEventId,
             date: targetDate,
-            time: selectedEventTime ?? '11:00',
+            time: selectedEventTime ?? '13:00',
             note: '',
             participants: [],
           })
@@ -1039,7 +1039,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, se
                               setWeatherPopoverDismissedEventId(null)
                             }}
                             aria-expanded={weatherPopoverEventId === event.id}
-                            aria-label={`Weersverwachting voor 11:00 tot 13:00: ${weatherDetails}`}
+                            aria-label={`Weersverwachting voor 13:00 tot 15:00: ${weatherDetails}`}
                             className={`flex items-center gap-1 rounded-md px-1.5 py-1 ${
                               rainExpected || rainConcern ? 'text-sky-400' : 'text-zinc-400'
                             } transition-colors hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 ${
@@ -1059,7 +1059,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, se
                             }`}
                             role="tooltip"
                           >
-                            <p className="mb-1 font-medium text-zinc-200">Weersverwachting 11:00–13:00</p>
+                            <p className="mb-1 font-medium text-zinc-200">Weersverwachting 13:00–15:00</p>
                             <p className="text-zinc-300">
                               {weatherDescription}
                               {rainExpected || rainConcern ? chanceLabel : ''}
@@ -1071,7 +1071,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, se
                                   {weather?.isPast ? 'Gemeten neerslag per uur' : 'Verwachte neerslag per uur'}
                                 </p>
                                 <div className="flex h-20 items-end gap-3 rounded-md bg-zinc-900 px-2 pt-2">
-                                  {['11:00', '12:00', '13:00'].map((hour, index) => {
+                                  {['13:00', '14:00', '15:00'].map((hour, index) => {
                                     const amount = weather?.hourlyPrecipitation[index] ?? 0
                                     const probability = weather?.hourlyPrecipitationProbability[index] ?? 0
                                     const mmFactor = Math.min(1, Math.sqrt(Math.max(0, amount) / 5))

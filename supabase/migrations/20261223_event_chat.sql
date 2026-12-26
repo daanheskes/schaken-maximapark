@@ -39,7 +39,7 @@ begin
   if auth.uid() is null then raise exception 'Not authenticated'; end if;
   if p_message not in ('Ik ben er vandaag bij!', 'Ik ben er binnen 10 minuten...', 'Ik kom vandaag wat later...', 'Ik kom helaas niet meer.') then raise exception 'Ongeldig bericht'; end if;
 
-  v_start := (substring(p_event_id from 7) || ' 11:00')::timestamp at time zone 'Europe/Amsterdam';
+  v_start := (substring(p_event_id from 7) || ' 13:00')::timestamp at time zone 'Europe/Amsterdam';
   if now() < v_start - interval '2 hours' or now() > v_start + interval '30 minutes' then
     raise exception 'De chat is op dit moment gesloten';
   end if;
@@ -118,7 +118,7 @@ declare
   v_name text;
 begin
   v_event_id := coalesce(old.event_id, new.event_id);
-  v_start := (substring(v_event_id from 7) || ' 11:00')::timestamp at time zone 'Europe/Amsterdam';
+  v_start := (substring(v_event_id from 7) || ' 13:00')::timestamp at time zone 'Europe/Amsterdam';
 
   if tg_op = 'DELETE' then
     if now() >= v_start - interval '2 hours' and now() <= v_start + interval '30 minutes' then

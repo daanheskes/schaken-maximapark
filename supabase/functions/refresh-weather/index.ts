@@ -114,7 +114,7 @@ serve(async (request) => {
       if (data.error || !data.hourly) throw new Error(data.reason ?? 'Open-Meteo returned no hourly data')
 
       for (const event of rangeEvents) {
-        const indices = ['11:00', '12:00', '13:00'].map((time) =>
+        const indices = ['13:00', '14:00', '15:00'].map((time) =>
           data.hourly!.time.findIndex((hour) => hour === `${event.date}T${time}`)
         )
         if (indices.some((index) => index < 0)) continue
