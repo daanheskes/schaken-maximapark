@@ -28,8 +28,8 @@ function getMomentRoute(): MomentRoute | null {
       const [, day, month, year, hour, minute] = datedTimeMatch
       return { eventId: `event-${year}-${month}-${day}`, time: `${hour}:${minute}` }
     }
-    if (/^event-\d{4}-\d{2}-\d{2}$/.test(value)) return { eventId: value, time: '11:00' }
-    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return { eventId: `event-${value}`, time: '11:00' }
+    if (/^event-\d{4}-\d{2}-\d{2}$/.test(value)) return { eventId: value, time: '13:00' }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return { eventId: `event-${value}`, time: '13:00' }
   } catch {
     return null
   }
@@ -164,7 +164,7 @@ function App() {
             <ol className="flex items-center gap-2">
               <li><a className="hover:text-zinc-100" href="/">Alle speelmomenten</a></li>
               <li aria-hidden="true">/</li>
-              <li className="text-zinc-200" aria-current="page">{formatMomentBreadcrumb(selectedEventId, momentRoute?.time ?? '11:00')}</li>
+              <li className="text-zinc-200" aria-current="page">{formatMomentBreadcrumb(selectedEventId, momentRoute?.time ?? '13:00')}</li>
             </ol>
           </nav>
         )}
