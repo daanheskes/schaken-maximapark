@@ -933,7 +933,7 @@ export default function Timeline({ isAuthenticated, userId, profile, isAdmin, se
               event.date.getMonth() === now.getMonth() &&
               event.date.getDate() === now.getDate()
             const minutesNow = now.getHours() * 60 + now.getMinutes()
-            const isPlayingNow = isOnEventDay && minutesNow >= 11 * 60 && minutesNow <= 13 * 60
+            const isPlayingNow = isOnEventDay && minutesNow >= 13 * 60 && minutesNow <= 15 * 60
             const attendedPlayerCount = event.participants.filter((participant) => participant.attended).length
             const displayedPlayerCount = event.manualPlayerCount != null
               ? event.manualPlayerCount
