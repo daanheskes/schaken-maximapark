@@ -48,7 +48,7 @@ function getMomentRoute(): MomentRoute | null {
 
     const compactMaximaMatch = /^maximapark-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})$/i.exec(value)
     if (compactMaximaMatch) {
-      const [, year, month, day, hour, minute] = compactMaximaMatch
+      const [, , , , hour, minute] = compactMaximaMatch
       return {
         eventId: value.toLowerCase(),
         time: `${hour}:${minute}`,
@@ -57,7 +57,7 @@ function getMomentRoute(): MomentRoute | null {
 
     const isoMaximaMatch = /^maximapark-(\d{4})-(\d{2})-(\d{2})(?:-(\d{2})(\d{2}))?$/i.exec(value)
     if (isoMaximaMatch) {
-      const [, year, month, day, hour = '13', minute = '00'] = isoMaximaMatch
+      const [, , , , hour = '13', minute = '00'] = isoMaximaMatch
       return {
         eventId: value.toLowerCase(),
         time: `${hour}:${minute}`,

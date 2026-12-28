@@ -404,7 +404,7 @@ export function EventCard({
             userId={userId}
             isAdmin={isAdmin}
             eventCreatedBy={event.createdBy}
-            eventStartsAt={event.startsAt}
+            eventStartsAt={event.startsAt instanceof Date ? event.startsAt.toISOString() : event.startsAt}
             playerNames={playerNames}
             onReportScore={onReportMatchScore}
             onStartOrAdvance={onStartOrAdvanceTournament}

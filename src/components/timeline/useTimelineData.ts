@@ -331,7 +331,7 @@ export function useTimelineData({
     }
 
     const durationMinutes = Math.max(30, Math.round(input.durationHours * 60))
-    const slugDate = `${input.date.replaceAll('-', '')}-${input.startTime.replace(':', '')}`
+    const slugDate = `${input.date.replace(/-/g, '')}-${input.startTime.replace(':', '')}`
     const id = `custom-${slugDate}-${crypto.randomUUID().slice(0, 6)}`
 
     setCreatingEvent(true)
@@ -648,6 +648,7 @@ export function useTimelineData({
 
   const createOrAdvanceTournament = async (eventId: string): Promise<void> => {
     if (!supabase || !isAdmin) return
+    const client = supabase
     const event = events.find((e) => e.id === eventId)
     if (!event) return
 
@@ -659,7 +660,7 @@ export function useTimelineData({
 
     const existing = tournamentsByEvent[eventId]
     if (!existing) {
-      const { data: tournament, error } = await supabase
+      const { data: tournament, error } = await client
         .from('tournaments')
         .insert({ event_id: eventId, phase: 'swiss', current_round: 1, swiss_rounds: 3 })
         .select('id')
@@ -669,7 +670,7 @@ export function useTimelineData({
         return
       }
 
-      await supabase.from('tournament_standings').insert(
+      await client.from('tournament_standings').insert(
         players.map((p) => ({
           tournament_id: tournament.id,
           user_id: p.id,
@@ -698,7 +699,7 @@ export function useTimelineData({
           status: black ? 'pending' : 'confirmed',
         })
       }
-      await supabase.from('tournament_matches').insert(matchesPayload)
+      await client.from('tournament_matches').insert(matchesPayload)
       await initializeEvents()
       return
     }
@@ -725,8 +726,8 @@ export function useTimelineData({
           status: black ? 'pending' : 'confirmed',
         })
       }
-      await supabase.from('tournament_matches').insert(matchesPayload)
-      await supabase.from('tournaments').update({ current_round: nextRound }).eq('id', existing.id)
+      await client.from('tournament_matches').insert(matchesPayload)
+      await client.from('tournaments').update({ current_round: nextRound }).eq('id', existing.id)
     } else if (existing.phase === 'swiss') {
       const half = Math.ceil(sortedStandings.length / 2)
       const winners = sortedStandings.slice(0, half)
@@ -762,8 +763,8 @@ export function useTimelineData({
           status: b ? 'pending' : 'confirmed',
         })
       }
-      await supabase.from('tournament_matches').insert(matchesPayload)
-      await supabase.from('tournaments').update({ phase: 'bracket', current_round: nextRound }).eq('id', existing.id)
+      await client.from('tournament_matches').insert(matchesPayload)
+      await client.from('tournaments').update({ phase: 'bracket', current_round: nextRound }).eq('id', existing.id)
     } else {
       const ranked = [...existing.standings].sort(
         (a, b) =>
@@ -773,14 +774,14 @@ export function useTimelineData({
       )
       await Promise.all(
         ranked.map((entry, idx) =>
-          supabase
+          client
             .from('tournament_standings')
             .update({ final_rank: idx + 1 })
             .eq('tournament_id', existing.id)
             .eq('user_id', entry.user_id)
         )
       )
-      await supabase.from('tournaments').update({ phase: 'finished' }).eq('id', existing.id)
+      await client.from('tournaments').update({ phase: 'finished' }).eq('id', existing.id)
     }
 
     await initializeEvents()
