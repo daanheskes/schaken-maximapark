@@ -17,19 +17,56 @@ interface MomentRoute {
   time: string
 }
 
+function parseEventDate(eventId: string): Date | null {
+  const isoMatch = /^(?:event-|maximapark-)(\d{4})-(\d{2})-(\d{2})(?:-(\d{2})(\d{2}))?$/i.exec(eventId)
+  if (isoMatch) {
+    const [, year, month, day, hour = '13', minute = '00'] = isoMatch
+    return new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute))
+  }
+
+  const compactMatch = /^maximapark-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})$/i.exec(eventId)
+  if (compactMatch) {
+    const [, year, month, day, hour, minute] = compactMatch
+    return new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute))
+  }
+
+  return null
+}
+
 function getMomentRoute(): MomentRoute | null {
-  const match = window.location.pathname.match(/^\/moment\/([^/]+)\/?$/)
+  const match = window.location.pathname.match(/^\/(?:moment|evenement)\/([^/]+)\/?$/i)
   if (!match) return null
 
   try {
     const value = decodeURIComponent(match[1])
+
     const datedTimeMatch = /^event-(\d{2})-(\d{2})-(\d{4})-(\d{2})(\d{2})$/.exec(value)
     if (datedTimeMatch) {
       const [, day, month, year, hour, minute] = datedTimeMatch
       return { eventId: `event-${year}-${month}-${day}`, time: `${hour}:${minute}` }
     }
+
+    const compactMaximaMatch = /^maximapark-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})$/i.exec(value)
+    if (compactMaximaMatch) {
+      const [, year, month, day, hour, minute] = compactMaximaMatch
+      return {
+        eventId: value.toLowerCase(),
+        time: `${hour}:${minute}`,
+      }
+    }
+
+    const isoMaximaMatch = /^maximapark-(\d{4})-(\d{2})-(\d{2})(?:-(\d{2})(\d{2}))?$/i.exec(value)
+    if (isoMaximaMatch) {
+      const [, year, month, day, hour = '13', minute = '00'] = isoMaximaMatch
+      return {
+        eventId: value.toLowerCase(),
+        time: `${hour}:${minute}`,
+      }
+    }
+
     if (/^event-\d{4}-\d{2}-\d{2}$/.test(value)) return { eventId: value, time: '13:00' }
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return { eventId: `event-${value}`, time: '13:00' }
+    if (/^[a-z0-9_-]+$/i.test(value)) return { eventId: value, time: '13:00' }
   } catch {
     return null
   }
@@ -37,11 +74,8 @@ function getMomentRoute(): MomentRoute | null {
 }
 
 function formatMomentBreadcrumb(eventId: string, time: string): string {
-  const match = /^event-(\d{4})-(\d{2})-(\d{2})$/.exec(eventId)
-  if (!match) return 'Speelmoment'
-  const [, year, month, day] = match
-  const date = new Date(Number(year), Number(month) - 1, Number(day))
-  if (Number.isNaN(date.getTime())) return 'Speelmoment'
+  const date = parseEventDate(eventId)
+  if (!date || Number.isNaN(date.getTime())) return 'Speelmoment'
   const weekday = date.toLocaleDateString('nl-NL', { weekday: 'short' }).replace('.', '').toLowerCase()
   const dateLabel = date.toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' })
   return `${weekday} ${dateLabel} - ${time}`
@@ -56,10 +90,9 @@ function getPreviousSunday(): Date {
 }
 
 function getMomentDate(eventId: string): Date | null {
-  const match = /^event-(\d{4})-(\d{2})-(\d{2})$/.exec(eventId)
-  if (!match) return null
-  const [, year, month, day] = match
-  return new Date(Number(year), Number(month) - 1, Number(day))
+  const parsed = parseEventDate(eventId)
+  if (!parsed) return null
+  return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate())
 }
 
 function App() {
