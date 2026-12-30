@@ -42,10 +42,12 @@ interface EventCardProps {
   weatherOpen: boolean
   weatherVisible: boolean
   onToggleWeatherOpen: () => void
+  onCloseWeather?: () => void
   onWeatherHoverChange: (hovered: boolean) => void
   onWeatherFocusChange: (focused: boolean) => void
   detailsOpen: boolean
   onToggleDetails: () => void
+  onCloseDetails?: () => void
   chatExpanded: boolean
   onToggleChatExpanded: () => void
   chatMessages: ChatMessage[]
@@ -92,10 +94,12 @@ export function EventCard({
   weatherOpen,
   weatherVisible,
   onToggleWeatherOpen,
+  onCloseWeather,
   onWeatherHoverChange,
   onWeatherFocusChange,
   detailsOpen,
   onToggleDetails,
+  onCloseDetails,
   chatExpanded,
   onToggleChatExpanded,
   chatMessages,
@@ -184,6 +188,24 @@ export function EventCard({
     }
   }, [menuOpen])
 
+  const handleCloseWeather = () => {
+    onWeatherHoverChange(false)
+    onWeatherFocusChange(false)
+    if (onCloseWeather) {
+      onCloseWeather()
+    } else if (weatherOpen) {
+      onToggleWeatherOpen()
+    }
+  }
+
+  const handleCloseDetails = () => {
+    if (onCloseDetails) {
+      onCloseDetails()
+    } else if (detailsOpen) {
+      onToggleDetails()
+    }
+  }
+
   return (
     <Card
       id={`event-${event.id}`}
@@ -212,6 +234,7 @@ export function EventCard({
             isOpen={weatherOpen}
             isVisible={weatherVisible}
             onToggleOpen={onToggleWeatherOpen}
+            onClose={handleCloseWeather}
             onHoverChange={onWeatherHoverChange}
             onFocusChange={onWeatherFocusChange}
           />
@@ -315,6 +338,7 @@ export function EventCard({
           isPastEvent={isPastEvent}
           isOpen={detailsOpen}
           onToggleOpen={onToggleDetails}
+          onClose={handleCloseDetails}
         />
 
         {(isEventParticipant || !registrationClosed || isAdmin || canDelete) && (

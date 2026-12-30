@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Badge } from '@ui/badge'
 import { MAX_CONCURRENT_TOURNAMENT_PLAYERS } from './time'
 import { normalizeRating } from './timeWindow'
@@ -10,6 +10,7 @@ interface ParticipantsSummaryProps {
   isPastEvent: boolean
   isOpen: boolean
   onToggleOpen: () => void
+  onClose?: () => void
 }
 
 const ratingChipClasses: Record<PlayerRating, string> = {
@@ -24,7 +25,47 @@ export function ParticipantsSummary({
   isPastEvent,
   isOpen,
   onToggleOpen,
+  onClose,
 }: ParticipantsSummaryProps): React.JSX.Element {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [isHovered, setIsHovered] = useState(false)
+
+  useEffect(() => {
+    if (!isOpen) return
+
+    const closePanel = () => {
+      setIsHovered(false)
+      if (onClose) {
+        onClose()
+      } else {
+        onToggleOpen()
+      }
+    }
+
+    const handlePointerDown = (event: MouseEvent | TouchEvent) => {
+      const target = event.target as Node | null
+      if (containerRef.current && target && !containerRef.current.contains(target)) {
+        closePanel()
+      }
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        closePanel()
+      }
+    }
+
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('touchstart', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('touchstart', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isOpen, onClose, onToggleOpen])
+
   if (participants.length === 0) {
     return (
       <Badge variant="outline" className="mb-3 text-zinc-500 border-zinc-700 bg-transparent px-3 py-1 text-sm">
@@ -47,11 +88,25 @@ export function ParticipantsSummary({
   const clockLabel = `${chessClocks} ${chessClocks === 1 ? 'klok' : 'klokken'}`
   const missingSetLabel = `${missingChessSets} ${missingChessSets === 1 ? 'set' : 'sets'}`
 
+  const isVisible = isOpen || isHovered
+
   return (
-    <div className="group relative mb-3 w-fit" data-participant-details>
+    <div
+      ref={containerRef}
+      className="relative mb-3 w-fit"
+      data-participant-details
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+    >
       <button
         type="button"
-        onClick={onToggleOpen}
+        onClick={(e) => {
+          e.stopPropagation()
+          if (isOpen) {
+            setIsHovered(false)
+          }
+          onToggleOpen()
+        }}
         aria-expanded={isOpen}
         aria-controls={`details-${eventId}`}
         className="flex flex-col items-start text-left"
@@ -89,8 +144,8 @@ export function ParticipantsSummary({
 
       <div
         id={`details-${eventId}`}
-        className={`absolute left-0 top-full z-30 mt-2 w-max max-w-[min(42rem,calc(100vw-3rem))] rounded-lg border border-zinc-700 bg-zinc-950 p-3 shadow-xl ${
-          isOpen ? 'visible opacity-100' : 'invisible opacity-0 group-hover:visible group-hover:opacity-100'
+        className={`absolute left-0 top-full z-30 mt-2 w-max max-w-[min(42rem,calc(100vw-3rem))] rounded-lg border border-zinc-700 bg-zinc-950 p-3 shadow-xl transition-opacity ${
+          isVisible ? 'visible opacity-100' : 'pointer-events-none invisible opacity-0'
         }`}
       >
         <div

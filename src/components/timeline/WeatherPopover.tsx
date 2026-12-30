@@ -14,6 +14,7 @@ interface WeatherPopoverProps {
   isOpen: boolean
   isVisible: boolean
   onToggleOpen: () => void
+  onClose?: () => void
   onHoverChange: (hovered: boolean) => void
   onFocusChange: (focused: boolean) => void
 }

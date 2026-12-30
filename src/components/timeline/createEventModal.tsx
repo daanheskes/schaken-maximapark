@@ -32,26 +32,28 @@ function splitTime(value: string): { hour: string; minute: string } {
   return { hour, minute }
 }
 
-function getNextValidSlot(now: Date, todayIso: string, date: string): {
-  startTime: string
-  hasAvailableSlot: boolean
-} {
-  if (date !== todayIso) {
-    return { startTime: '13:00', hasAvailableSlot: true }
-  }
+function hasSlotsOnDate(now: Date, todayIso: string, date: string): boolean {
+  if (date !== todayIso) return true
+  const nowMinutes = now.getHours() * 60 + now.getMinutes()
+  return HOUR_OPTIONS.some((hour) =>
+    MINUTE_OPTIONS.some((minute) => Number(hour) * 60 + Number(minute) > nowMinutes)
+  )
+}
+
+function getNextValidSlot(now: Date, todayIso: string, date: string): string {
+  if (date !== todayIso) return '13:00'
 
   const nowMinutes = now.getHours() * 60 + now.getMinutes()
-
   for (const hour of HOUR_OPTIONS) {
     for (const minute of MINUTE_OPTIONS) {
       const slotMinutes = Number(hour) * 60 + Number(minute)
       if (slotMinutes > nowMinutes) {
-        return { startTime: `${hour}:${minute}`, hasAvailableSlot: true }
+        return `${hour}:${minute}`
       }
     }
   }
 
-  return { startTime: '20:45', hasAvailableSlot: false }
+  return '13:00'
 }
 
 export function CreateEventModal({
@@ -70,22 +72,36 @@ export function CreateEventModal({
     return () => window.clearInterval(interval)
   }, [isOpen])
 
+  const todayStart = useMemo(
+    () => new Date(now.getFullYear(), now.getMonth(), now.getDate()),
+    [now]
+  )
+  const todayIso = useMemo(() => toLocalIsoDate(todayStart), [todayStart])
+  const todayHasSlots = useMemo(
+    () => hasSlotsOnDate(now, todayIso, todayIso),
+    [now, todayIso]
+  )
+
   const minDate = useMemo(() => {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    const d = new Date(todayStart)
+    if (!todayHasSlots) {
+      d.setDate(d.getDate() + 1)
+    }
     return d
-  }, [now])
+  }, [todayStart, todayHasSlots])
+
   const maxDate = useMemo(() => {
     const d = new Date(minDate)
     d.setDate(d.getDate() + MAX_ADVANCE_DAYS)
     return d
   }, [minDate])
 
-  const today = useMemo(() => toLocalIsoDate(minDate), [minDate])
+  const minDateIso = useMemo(() => toLocalIsoDate(minDate), [minDate])
   const maxDateIso = useMemo(() => toLocalIsoDate(maxDate), [maxDate])
 
   const [title, setTitle] = useState('')
   const [titleError, setTitleError] = useState<string | null>(null)
-  const [date, setDate] = useState(today)
+  const [date, setDate] = useState(minDateIso)
   const [dateError, setDateError] = useState<string | null>(null)
   const [startTime, setStartTime] = useState('13:00')
   const [timeError, setTimeError] = useState<string | null>(null)
@@ -93,7 +109,16 @@ export function CreateEventModal({
   const [tag, setTag] = useState<EventTag>('Standaard')
   const [visibility, setVisibility] = useState<EventVisibility>(isAdmin ? 'public' : 'private')
 
-  const isToday = date === today
+  useEffect(() => {
+    if (date < minDateIso) {
+      setDate(minDateIso)
+      setDateError(null)
+      setStartTime(getNextValidSlot(now, todayIso, minDateIso))
+      setTimeError(null)
+    }
+  }, [date, minDateIso, now, todayIso])
+
+  const isToday = date === todayIso
   const nowMinutes = now.getHours() * 60 + now.getMinutes()
 
   const availableHours = useMemo(() => {
@@ -139,7 +164,7 @@ export function CreateEventModal({
   }
 
   const validateDate = (nextDate: string): string | null => {
-    if (!nextDate || nextDate < today) {
+    if (!nextDate || nextDate < minDateIso) {
       return 'De datum mag niet in het verleden liggen.'
     }
     if (nextDate > maxDateIso) {
@@ -149,7 +174,7 @@ export function CreateEventModal({
   }
 
   const validateStartTime = (nextDate: string, nextTime: string): string | null => {
-    if (nextDate !== today) return null
+    if (nextDate !== todayIso) return null
     const { hour, minute } = splitTime(nextTime)
     const slotMinutes = Number(hour) * 60 + Number(minute)
     if (slotMinutes <= nowMinutes) {
@@ -175,15 +200,10 @@ export function CreateEventModal({
       return
     }
 
-    const slot = getNextValidSlot(now, today, nextDate)
-    if (!slot.hasAvailableSlot) {
-      setTimeError('Vandaag zijn er geen latere starttijden meer beschikbaar.')
-      return
-    }
-
+    const nextSlot = getNextValidSlot(now, todayIso, nextDate)
     setStartTime((current) => {
       const currentValid = validateStartTime(nextDate, current) === null
-      return currentValid ? current : slot.startTime
+      return currentValid ? current : nextSlot
     })
     setTimeError(null)
   }
@@ -245,7 +265,6 @@ export function CreateEventModal({
 
   const trimmedLength = title.trim().length
   const isTitleInvalid = trimmedLength < MIN_TITLE_LENGTH || trimmedLength > MAX_TITLE_LENGTH
-  const noSlotsToday = isToday && availableHours.length === 0
 
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 p-4">
@@ -307,9 +326,8 @@ export function CreateEventModal({
                 <select
                   aria-label="Startuur"
                   value={activeHour}
-                  disabled={noSlotsToday}
                   onChange={(e) => handleHourChange(e.target.value)}
-                  className="min-w-0 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2 py-2 text-white disabled:opacity-50"
+                  className="min-w-0 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2 py-2 text-white"
                 >
                   {hourOptions.map((hour) => (
                     <option key={hour} value={hour}>
@@ -323,9 +341,8 @@ export function CreateEventModal({
                 <select
                   aria-label="Startminuten"
                   value={activeMinute}
-                  disabled={noSlotsToday}
                   onChange={(e) => handleMinuteChange(e.target.value)}
-                  className="min-w-0 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2 py-2 text-white disabled:opacity-50"
+                  className="min-w-0 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2 py-2 text-white"
                 >
                   {availableMinutes.map((minute) => (
                     <option key={minute} value={minute}>
@@ -334,11 +351,7 @@ export function CreateEventModal({
                   ))}
                 </select>
               </div>
-              {(timeError || noSlotsToday) && (
-                <span className="text-xs text-red-400">
-                  {timeError ?? 'Geen latere tijden meer vandaag.'}
-                </span>
-              )}
+              {timeError && <span className="text-xs text-red-400">{timeError}</span>}
             </div>
 
             <label className="grid min-w-0 gap-1 text-sm">
@@ -418,7 +431,7 @@ export function CreateEventModal({
             </Button>
             <Button
               type="submit"
-              disabled={isSubmitting || Boolean(dateError) || isTitleInvalid || noSlotsToday}
+              disabled={isSubmitting || Boolean(dateError) || isTitleInvalid}
               className="bg-green-600 hover:bg-green-700 text-white"
             >
               {isSubmitting ? 'Opslaan...' : 'Evenement aanmaken'}
