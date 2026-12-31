@@ -1,11 +1,16 @@
 import React, { useState } from 'react'
 import { Button } from '@ui/button'
 import { Badge } from '@ui/badge'
-import { ParkTableMap } from './ParkTableMap'
+import { ParkTableMap, type PlayerColor } from './ParkTableMap'
 import type { MatchScore, TournamentBundle } from '../timeline/types'
 
 interface TournamentPanelProps {
-  tournament: (TournamentBundle & { created_by?: string | null }) | undefined
+  tournament:
+    | (TournamentBundle & {
+        created_by?: string | null
+        enabled_temp_boards?: number[] | null
+      })
+    | undefined
   userId: string | null
   isAdmin: boolean
   isRegistered?: boolean
@@ -90,6 +95,20 @@ export function TournamentPanel({
   const isWaitingForTable = Boolean(myMatch && myMatch.table_number == null && myMatch.result !== 'bye')
   const opponentId = myMatch?.white_user_id === userId ? myMatch?.black_user_id : myMatch?.white_user_id
   const myReported = myMatch?.white_user_id === userId ? myMatch?.white_reported : myMatch?.black_reported
+  const myColor: PlayerColor = myMatch?.white_user_id === userId ? 'white' : 'black'
+
+  const tournamentTempBoards = Array.from(
+    new Set(
+      [
+        ...(tournament.enabled_temp_boards ?? []),
+        ...currentMatches.map((m) => m.table_number),
+        myMatch?.table_number,
+      ].filter((t): t is 8 | 9 => t === 8 || t === 9)
+    )
+  )
+
+  const boardCapacity = 7 + tournamentTempBoards.length
+  const maxPlayersAtBoards = boardCapacity * 2
 
   const winnersRounds = groupMatchesByRound(tournament.matches.filter((m) => m.bracket === 'winners'))
   const losersRounds = groupMatchesByRound(tournament.matches.filter((m) => m.bracket === 'losers'))
@@ -157,7 +176,7 @@ export function TournamentPanel({
               <div className="rounded-md border border-zinc-800 bg-zinc-900 p-3">
                 <p className="text-sm font-semibold text-white">
                   {isWaitingForTable
-                    ? `Je staat in de wachtrij voor een tafel (meer dan 14 spelers) · tegenstander: ${playerNames[opponentId ?? ''] ?? 'Speler'}`
+                    ? `Je staat in de wachtrij voor een tafel (meer dan ${maxPlayersAtBoards} spelers) · tegenstander: ${playerNames[opponentId ?? ''] ?? 'Speler'}`
                     : `Jij speelt nu op tafel ${myMatch.table_number} tegen ${playerNames[opponentId ?? ''] ?? 'Speler'}`}
                 </p>
                 <p className="mt-1 text-xs text-zinc-400">
@@ -183,7 +202,13 @@ export function TournamentPanel({
                   </div>
                 )}
               </div>
-              <ParkTableMap activeTable={myMatch.table_number} />
+              <ParkTableMap
+                activeTable={myMatch.table_number}
+                playerColor={myColor}
+                enabledTempBoards={tournamentTempBoards}
+                canToggleTempBoards={false}
+                showCard
+              />
             </>
           )}
         </div>

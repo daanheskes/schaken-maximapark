@@ -1,43 +1,458 @@
-import React from 'react'
+import React, { useId, useState } from 'react'
 
-const TABLE_COORDS: Record<number, { x: number; y: number }> = {
-  1: { x: 75, y: 65 },
-  2: { x: 165, y: 55 },
-  3: { x: 255, y: 70 },
-  4: { x: 120, y: 125 },
-  5: { x: 215, y: 128 },
-  6: { x: 305, y: 122 },
-  7: { x: 185, y: 175 },
+export type PlayerColor = 'white' | 'black'
+
+export interface ParkTableMapProps {
+  activeTable: number | null
+  onSelectTable?: (table: number) => void
+  playerColor?: PlayerColor
+  onChangePlayerColor?: (color: PlayerColor) => void
+  enabledTempBoards?: number[]
+  canToggleTempBoards?: boolean
+  onToggleTempBoard?: (table: 8 | 9, enabled: boolean) => void
+  showControls?: boolean
+  showCard?: boolean
+  className?: string
 }
 
-export function ParkTableMap({ activeTable }: { activeTable: number | null }): React.JSX.Element {
+interface BoardConfig {
+  id: number
+  location: string
+  isTemp: boolean
+  transform: string
+  size: 'sm' | 'md' | 'lg'
+}
+
+const BOARD_CONFIGS: Record<number, BoardConfig> = {
+  1: { id: 1, location: 'Linksonder bij de bank', isTemp: false, transform: 'translate(100, 390) rotate(12)', size: 'md' },
+  2: { id: 2, location: 'Linksboven naast de prullenbak', isTemp: false, transform: 'translate(290, 120) rotate(-18)', size: 'md' },
+  3: { id: 3, location: 'Midden-boven langs de boog', isTemp: false, transform: 'translate(390, 68) rotate(-5)', size: 'md' },
+  4: { id: 4, location: 'Rechtsboven langs de boog', isTemp: false, transform: 'translate(505, 76) rotate(12)', size: 'md' },
+  5: { id: 5, location: 'Rechts-midden langs de boog', isTemp: false, transform: 'translate(585, 165) rotate(8)', size: 'md' },
+  6: { id: 6, location: 'Rechtsonder aan het pad', isTemp: false, transform: 'translate(605, 290)', size: 'md' },
+  7: { id: 7, location: 'In het midden (perk)', isTemp: false, transform: 'translate(405, 240) rotate(-32)', size: 'lg' },
+  8: { id: 8, location: 'Links aan de bank', isTemp: true, transform: 'translate(118, 315) rotate(-63)', size: 'sm' },
+  9: { id: 9, location: 'Rechts aan de bank', isTemp: true, transform: 'translate(182, 205) rotate(-63)', size: 'sm' },
+}
+
+const FIXED_BOARDS = [1, 2, 3, 4, 5, 6, 7]
+
+export function ParkTableMap({
+  activeTable,
+  onSelectTable,
+  playerColor: controlledColor,
+  onChangePlayerColor,
+  enabledTempBoards = [],
+  canToggleTempBoards = false,
+  onToggleTempBoard,
+  showControls = false,
+  showCard = false,
+  className = '',
+}: ParkTableMapProps): React.JSX.Element {
+  const uid = useId().replace(/:/g, '')
+  const glowFilterId = `glow-active-${uid}`
+  const chessPatternId = `chess-pattern-${uid}`
+
+  const [internalColor, setInternalColor] = useState<PlayerColor>('white')
+  const playerColor = controlledColor ?? internalColor
+
+  const board8Enabled = enabledTempBoards.includes(8)
+  const board9Enabled = enabledTempBoards.includes(9)
+
+  const activeBoardNumbers = [
+    ...FIXED_BOARDS,
+    ...(board8Enabled ? [8] : []),
+    ...(board9Enabled ? [9] : []),
+  ]
+
+  const currentBoardNum =
+    activeTable && activeBoardNumbers.includes(activeTable) ? activeTable : 7
+  const currentInfo = BOARD_CONFIGS[currentBoardNum]
+
+  function handleSelect(num: number) {
+    if (num === 8 && !board8Enabled) return
+    if (num === 9 && !board9Enabled) return
+    onSelectTable?.(num)
+  }
+
+  function handleColorChange(color: PlayerColor) {
+    if (onChangePlayerColor) {
+      onChangePlayerColor(color)
+    } else {
+      setInternalColor(color)
+    }
+  }
+
+  const showTempToggles = canToggleTempBoards && Boolean(onToggleTempBoard)
+
   return (
-    <svg viewBox="0 0 380 215" className="w-full max-w-md rounded-lg border border-zinc-800 bg-emerald-950/40">
-      <rect x="10" y="10" width="360" height="195" rx="14" className="fill-emerald-950/60 stroke-emerald-700/50" />
-      <path d="M18 110 Q120 95 200 115 T362 105" className="fill-none stroke-sky-500/40 stroke-[6]" />
-      {Object.entries(TABLE_COORDS).map(([tableStr, pos]) => {
-        const tableNum = Number(tableStr)
-        const isCurrent = activeTable === tableNum
-        return (
-          <g key={tableNum} transform={`translate(${pos.x}, ${pos.y})`}>
-            <circle
-              r={isCurrent ? 18 : 14}
-              className={
-                isCurrent
-                  ? 'fill-amber-400 stroke-white stroke-2'
-                  : 'fill-zinc-900 stroke-zinc-600 stroke-1'
-              }
-            />
-            <text
-              textAnchor="middle"
-              dominantBaseline="central"
-              className={isCurrent ? 'fill-zinc-950 text-[11px] font-bold' : 'fill-zinc-300 text-[10px] font-semibold'}
-            >
-              T{tableNum}
+    <div className={`w-full rounded-2xl bg-[#14171f] border border-slate-800/90 p-3 sm:p-4 text-slate-50 ${className}`}>
+      <style>{`
+        @keyframes parkPulseRing {
+          0% { transform: scale(1); opacity: 0.75; }
+          100% { transform: scale(1.38); opacity: 0; }
+        }
+        .park-board {
+          transition: opacity 0.25s ease;
+        }
+        .park-board .board-frame {
+          fill: #1e293b;
+          stroke: #475569;
+          stroke-width: 2;
+          transition: fill 0.25s ease, stroke 0.25s ease, stroke-width 0.25s ease;
+        }
+        .park-board.temp-board .board-frame {
+          fill: #1c1917;
+          stroke: #f59e0b;
+          stroke-width: 2.2;
+          stroke-dasharray: 4 3;
+        }
+        .park-board .board-badge {
+          fill: #0f1115;
+          fill-opacity: 0.9;
+          transition: fill 0.25s ease, fill-opacity 0.25s ease;
+        }
+        .park-board .board-label {
+          fill: #f8fafc;
+          transition: fill 0.25s ease;
+        }
+        .park-board.temp-board .board-label {
+          fill: #fbbf24;
+        }
+        .park-board:hover .board-frame {
+          stroke: #c084fc;
+        }
+        .park-board.is-active .board-frame {
+          fill: #2e1065;
+          stroke: #a855f7;
+          stroke-width: 3.5;
+          filter: url(#${glowFilterId});
+        }
+        .park-board.temp-board.is-active .board-frame {
+          stroke: #a855f7;
+          stroke-dasharray: 4 3;
+        }
+        .park-board.is-active .board-badge {
+          fill: #7e22ce;
+          fill-opacity: 1;
+        }
+        .park-board.is-active .board-label {
+          fill: #ffffff;
+        }
+        .park-pulse-ring {
+          opacity: 0;
+          pointer-events: none;
+          transform-box: view-box;
+          transform-origin: 0px 0px;
+        }
+        .park-board.is-active .park-pulse-ring {
+          opacity: 1;
+          animation: parkPulseRing 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+      `}</style>
+
+      {showControls && (
+        <>
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <span className="text-xs font-semibold text-purple-400 uppercase tracking-wider">
+              Plattegrond borden
+            </span>
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#1e293b] text-slate-300 border border-slate-700/80">
+              {activeBoardNumbers.length} borden actief
+            </span>
+          </div>
+
+          {showTempToggles && (
+            <div className="flex flex-wrap items-center gap-2 mb-3 p-2.5 rounded-xl bg-[#0f1115] border border-slate-800/90">
+              <span className="text-xs font-medium text-slate-400 mr-auto">Tijdelijke borden (bank):</span>
+
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 hover:border-amber-400/60 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={board8Enabled}
+                  onChange={(e) => onToggleTempBoard?.(8, e.target.checked)}
+                  className="sr-only peer"
+                />
+                <span className="w-7 h-4 bg-slate-700 rounded-full relative transition-colors peer-checked:bg-amber-500 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:after:translate-x-3" />
+                <span className="text-xs font-semibold text-amber-300">Bord 8</span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 hover:border-amber-400/60 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={board9Enabled}
+                  onChange={(e) => onToggleTempBoard?.(9, e.target.checked)}
+                  className="sr-only peer"
+                />
+                <span className="w-7 h-4 bg-slate-700 rounded-full relative transition-colors peer-checked:bg-amber-500 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:after:translate-x-3" />
+                <span className="text-xs font-semibold text-amber-300">Bord 9</span>
+              </label>
+            </div>
+          )}
+
+          {onSelectTable && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-3" role="tablist" aria-label="Kies een schaakbord">
+              {activeBoardNumbers.map((num) => {
+                const isSelected = num === currentBoardNum
+                const isTemp = BOARD_CONFIGS[num].isTemp
+                return (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => handleSelect(num)}
+                    className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-purple-600 border-purple-400 text-white shadow-lg shadow-purple-900/40'
+                        : isTemp
+                          ? 'bg-amber-500/10 border-amber-500/50 border-dashed text-amber-300 hover:border-amber-400'
+                          : 'bg-[#1e293b] border-slate-700 text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    Bord {num}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      <div className="relative rounded-2xl overflow-hidden border border-slate-800 bg-[#0f1115] shadow-inner">
+        <svg viewBox="0 0 800 480" xmlns="http://www.w3.org/2000/svg" className="w-full h-auto block select-none">
+          <defs>
+            <filter id={glowFilterId} x="-40%" y="-40%" width="180%" height="180%">
+              <feGaussianBlur stdDeviation="6.5" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+
+            <pattern id={chessPatternId} width="8" height="8" patternUnits="userSpaceOnUse">
+              <rect width="4" height="4" fill="#cbd5e1" />
+              <rect x="4" y="4" width="4" height="4" fill="#cbd5e1" />
+              <rect x="4" width="4" height="4" fill="#334155" />
+              <rect y="4" width="4" height="4" fill="#334155" />
+            </pattern>
+          </defs>
+
+          <rect width="800" height="480" fill="#0f1115" />
+          <path d="M 10 410 Q 50 40 430 35 Q 720 35 720 410 Z" fill="#18221a" stroke="#263628" strokeWidth="6" />
+          <path d="M 170 410 Q 200 135 425 130 Q 530 130 550 340 L 650 340 L 650 410 Z" fill="#161413" />
+          <path
+            d="M 60 410 C 80 180, 200 65, 430 60 C 610 55, 650 180, 650 340 L 545 340 C 535 200, 500 130, 420 130 C 260 130, 195 215, 175 410 Z"
+            fill="#242c35"
+            stroke="#334155"
+            strokeWidth="2"
+          />
+
+          <rect x="0" y="410" width="800" height="70" fill="#1a1f27" />
+          <line x1="0" y1="410" x2="800" y2="410" stroke="#334155" strokeWidth="2" />
+          <text x="400" y="450" textAnchor="middle" fill="#64748b" fontFamily="Inter, sans-serif" fontSize="14" fontWeight="600" letterSpacing="2.5">
+            WANDELPAD
+          </text>
+
+          <g transform="translate(150, 260) rotate(-63)">
+            <rect x="-78" y="-22" width="156" height="44" rx="4" fill="#473c33" stroke="#635346" strokeWidth="2" />
+            <line x1="-70" y1="-10" x2="70" y2="-10" stroke="#302720" strokeWidth="2" />
+            <line x1="-70" y1="0" x2="70" y2="0" stroke="#302720" strokeWidth="2" />
+            <line x1="-70" y1="10" x2="70" y2="10" stroke="#302720" strokeWidth="2" />
+          </g>
+          <text x="148" y="264" textAnchor="middle" fill="#cbd5e1" fontFamily="Inter, sans-serif" fontSize="10" fontWeight="600" letterSpacing="1" transform="rotate(-63 148 264)">
+            BANK
+          </text>
+
+          <g>
+            <circle cx="218" cy="150" r="11" fill="#475569" stroke="#94a3b8" strokeWidth="2" />
+            <text x="218" y="176" textAnchor="middle" fill="#64748b" fontFamily="Inter, sans-serif" fontSize="9" fontWeight="600">
+              BAK
             </text>
           </g>
-        )
-      })}
-    </svg>
+
+          <g transform="translate(295, 305)">
+            <circle r="48" fill="#233022" opacity="0.7" />
+            <circle cx="-12" cy="-8" r="28" fill="#2c3e2b" opacity="0.8" />
+            <circle cx="15" cy="10" r="26" fill="#32472f" opacity="0.75" />
+            <circle cx="6" cy="-14" r="18" fill="#405032" opacity="0.6" />
+            <text y="4" textAnchor="middle" fill="#86a384" fontFamily="Inter, sans-serif" fontSize="10" fontWeight="600" letterSpacing="1">
+              BOOM
+            </text>
+          </g>
+
+          {Object.values(BOARD_CONFIGS).map((board) => {
+            if (board.id === 8 && !board8Enabled) return null
+            if (board.id === 9 && !board9Enabled) return null
+
+            const isActive = activeTable === board.id
+            const frame = board.size === 'lg' ? 48 : board.size === 'sm' ? 40 : 44
+            const ring = board.size === 'lg' ? 56 : board.size === 'sm' ? 48 : 52
+            const pattern = board.size === 'lg' ? 30 : board.size === 'sm' ? 24 : 28
+            const badgeR = board.size === 'lg' ? 12 : board.size === 'sm' ? 10 : 11
+
+            return (
+              <g key={board.id} transform={board.transform}>
+                <g
+                  onClick={() => handleSelect(board.id)}
+                  className={`park-board ${board.isTemp ? 'temp-board' : ''} ${isActive ? 'is-active' : ''} ${onSelectTable ? 'cursor-pointer' : ''}`}
+                >
+                  <rect
+                    className="park-pulse-ring"
+                    x={-ring / 2}
+                    y={-ring / 2}
+                    width={ring}
+                    height={ring}
+                    rx={board.size === 'lg' ? 9 : 8}
+                    fill="none"
+                    stroke="#a855f7"
+                    strokeWidth="2.5"
+                  />
+                  <rect
+                    className="board-frame"
+                    x={-frame / 2}
+                    y={-frame / 2}
+                    width={frame}
+                    height={frame}
+                    rx={board.size === 'sm' ? 5 : 6}
+                  />
+                  <rect
+                    x={-pattern / 2}
+                    y={-pattern / 2}
+                    width={pattern}
+                    height={pattern}
+                    rx={board.isTemp ? 0 : 1}
+                    fill={`url(#${chessPatternId})`}
+                    opacity={board.isTemp ? 0.85 : 1}
+                  />
+                  <circle className="board-badge" cx="0" cy="0" r={badgeR} />
+                  <text
+                    className="board-label"
+                    y={board.size === 'sm' ? 4 : 4.5}
+                    textAnchor="middle"
+                    fontFamily="Inter, sans-serif"
+                    fontSize={board.size === 'sm' ? 12 : 13}
+                    fontWeight="700"
+                  >
+                    {board.id}
+                  </text>
+                </g>
+              </g>
+            )
+          })}
+        </svg>
+      </div>
+
+      {showCard && (
+        <div className="mt-3 space-y-3">
+          {onChangePlayerColor && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-400">Jouw speelkleur:</span>
+              <div className="inline-flex p-1 rounded-xl bg-[#0f1115] border border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => handleColorChange('white')}
+                  className={`flex items-center gap-2 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    playerColor === 'white'
+                      ? 'bg-slate-100 text-slate-900 shadow-sm'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <span className="w-3 h-3 rounded-full bg-white border border-slate-300" />
+                  Wit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleColorChange('black')}
+                  className={`flex items-center gap-2 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    playerColor === 'black'
+                      ? 'bg-neutral-950 text-white border border-slate-500 shadow-sm'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <span className="w-3 h-3 rounded-full bg-neutral-950 border-2 border-slate-300" />
+                  Zwart
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-2xl bg-[#1e293b] border border-slate-700/80 p-3.5 flex flex-col gap-2.5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-lg shrink-0 ${
+                    currentInfo.isTemp
+                      ? 'bg-amber-500/15 border-2 border-dashed border-amber-400 text-amber-300'
+                      : 'bg-purple-600/20 border border-purple-500/60 text-purple-200'
+                  }`}
+                >
+                  {currentBoardNum}
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-white leading-tight">Bord {currentBoardNum}</p>
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    {currentInfo.isTemp ? 'Tijdelijk bord' : 'Vast parkbord'} · {currentInfo.location}
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`shrink-0 inline-flex items-center px-2 py-0.5 rounded-lg text-xs font-medium border ${
+                  currentInfo.isTemp
+                    ? 'bg-amber-500/10 border-amber-500/40 text-amber-300'
+                    : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                }`}
+              >
+                {currentInfo.isTemp ? 'Eigen bord' : 'Vast bord'}
+              </span>
+            </div>
+
+            <div
+              className={`flex items-center justify-between gap-3 px-3 py-2 rounded-xl border ${
+                playerColor === 'white'
+                  ? 'bg-slate-100/10 border-slate-200/30'
+                  : 'bg-neutral-950/90 border-slate-400/50'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`w-5 h-5 rounded-full shrink-0 border-2 ${
+                    playerColor === 'white'
+                      ? 'bg-white border-slate-300'
+                      : 'bg-neutral-950 border-slate-200'
+                  }`}
+                />
+                <div>
+                  <p className="text-xs sm:text-sm font-bold leading-tight">
+                    {playerColor === 'white' ? 'Jij speelt Wit' : 'Jij speelt Zwart'}
+                  </p>
+                  <p className="text-[11px] text-slate-300 leading-tight mt-0.5">
+                    {playerColor === 'white' ? 'Jij begint met de eerste zet' : 'Tegenstander doet de eerste zet'}
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`text-xs font-semibold px-2 py-0.5 rounded-lg border shrink-0 ${
+                  playerColor === 'white'
+                    ? 'bg-white text-slate-900 border-slate-300'
+                    : 'bg-neutral-950 text-slate-100 border-slate-300'
+                }`}
+              >
+                {playerColor === 'white' ? 'Wit · 1e zet' : 'Zwart · 2e zet'}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="mt-3 pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-400">
+        <div className="inline-flex items-center gap-1.5">
+          <span className="w-3.5 h-3.5 rounded bg-[#1e293b] border-2 border-slate-500 inline-block" />
+          <span>Vast = stenen parkbord</span>
+        </div>
+        <div className="inline-flex items-center gap-1.5">
+          <span className="w-3.5 h-3.5 rounded bg-[#1c1917] border-2 border-dashed border-amber-500 inline-block" />
+          <span>Gestippeld = tijdelijk eigen bord</span>
+        </div>
+      </div>
+    </div>
   )
 }
