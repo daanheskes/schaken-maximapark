@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { eventForecast, type HourlyForecast } from './snapshot.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -50,40 +51,81 @@ serve(async (request) => {
 
     const { data: cached, error: cacheError } = await supabase
       .from('weather_forecast_cache')
-      .select('fetched_at')
+      .select('payload,fetched_at')
       .eq('cache_key', FORECAST_CACHE_KEY)
       .maybeSingle()
     if (cacheError) throw cacheError
 
-    if (cached && Date.now() - new Date(cached.fetched_at).getTime() < FORECAST_TTL_MS) {
-      return respond({ status: 'cached', fetchedAt: cached.fetched_at })
+    let payload: { hourly: HourlyForecast; error?: boolean; reason?: string }
+    let fetchedAt: string
+    const cacheIsFresh = cached && Date.now() - new Date(cached.fetched_at).getTime() < FORECAST_TTL_MS
+    if (cacheIsFresh) {
+      payload = cached.payload
+      fetchedAt = cached.fetched_at
+    } else {
+      const params = new URLSearchParams({
+        latitude: LATITUDE,
+        longitude: LONGITUDE,
+        hourly: HOURLY_VARIABLES.join(','),
+        models: 'knmi_seamless',
+        timezone: 'Europe/Amsterdam',
+        timeformat: 'unixtime',
+        forecast_days: '15',
+        // The timeline still shows last week's events.
+        past_days: '7',
+      })
+      const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`)
+      if (!response.ok) throw new Error(`Open-Meteo returned ${response.status}`)
+      payload = await response.json()
+      if (payload.error || !payload.hourly) {
+        throw new Error(payload.reason ?? 'Open-Meteo returned no hourly forecast data')
+      }
+
+      fetchedAt = new Date().toISOString()
+      const { error: upsertError } = await supabase
+        .from('weather_forecast_cache')
+        .upsert({ cache_key: FORECAST_CACHE_KEY, payload, fetched_at: fetchedAt })
+      if (upsertError) throw upsertError
     }
 
-    const params = new URLSearchParams({
-      latitude: LATITUDE,
-      longitude: LONGITUDE,
-      hourly: HOURLY_VARIABLES.join(','),
-      models: 'knmi_seamless',
-      timezone: 'Europe/Amsterdam',
-      timeformat: 'unixtime',
-      forecast_days: '15',
-      // The timeline still shows last week's events.
-      past_days: '7',
+    const now = new Date()
+    const { data: events, error: eventsError } = await supabase
+      .from('events')
+      .select('id,starts_at,duration_minutes')
+      .lte('starts_at', now.toISOString())
+      .gte('starts_at', new Date(now.getTime() - FORECAST_TTL_MS).toISOString())
+      .eq('is_archived', false)
+      .is('deleted_at', null)
+    if (eventsError) throw eventsError
+
+    const uncoveredEvents: string[] = []
+    const snapshots = events.flatMap((event) => {
+      const hourly = eventForecast(payload.hourly, event.starts_at, event.duration_minutes)
+      if (!hourly) {
+        uncoveredEvents.push(event.id)
+        return []
+      }
+      return [{
+        event_id: event.id,
+        starts_at: event.starts_at,
+        duration_minutes: event.duration_minutes,
+        hourly,
+        forecast_fetched_at: fetchedAt,
+        captured_at: now.toISOString(),
+      }]
     })
-    const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`)
-    if (!response.ok) throw new Error(`Open-Meteo returned ${response.status}`)
-    const payload = await response.json()
-    if (payload.error || !payload.hourly) {
-      throw new Error(payload.reason ?? 'Open-Meteo returned no hourly forecast data')
+    if (snapshots.length) {
+      const { error: snapshotError } = await supabase
+        .from('event_weather_snapshots')
+        .upsert(snapshots, { onConflict: 'event_id,starts_at,duration_minutes', ignoreDuplicates: true })
+      if (snapshotError) throw snapshotError
+    }
+    if (uncoveredEvents.length) {
+      console.error('Forecast does not cover events:', uncoveredEvents)
+      throw new Error('Forecast does not cover all events')
     }
 
-    const fetchedAt = new Date().toISOString()
-    const { error: upsertError } = await supabase
-      .from('weather_forecast_cache')
-      .upsert({ cache_key: FORECAST_CACHE_KEY, payload, fetched_at: fetchedAt })
-    if (upsertError) throw upsertError
-
-    return respond({ status: 'fetched', fetchedAt })
+    return respond({ status: cacheIsFresh ? 'cached' : 'fetched', fetchedAt })
   } catch (error) {
     console.error(error)
     return respond({ error: serializeError(error) }, 500)

@@ -81,6 +81,8 @@ export interface WeatherSummary {
   hourlyPrecipitation: number[]
   hourlyPrecipitationProbability: number[]
   isPast: boolean
+  snapshotCapturedAt?: string
+  snapshotForecastFetchedAt?: string
 }
 
 export interface CreateEventInput {

@@ -61,8 +61,19 @@ De toernooimodule vereist de migraties [`20261229_tournament_system.sql`](supaba
 - Het weer voor het Máximapark komt van Open-Meteo (KNMI-model), 15 dagen vooruit en 7 dagen terug.
 - De verwachting staat in de eigen tabel `weather_forecast_cache`. Pas als die ouder is dan 1 uur haalt de Edge Function `refresh-weather` haar opnieuw op.
 - De app berekent per speelmoment het weer voor de gekozen start- en eindtijd, ook al tijdens het aanmaken of wijzigen.
+- Rond de start wordt de dan beschikbare verwachting per speelmoment blijvend opgeslagen in `event_weather_snapshots`, inclusief ophaal- en opslagtijd. Dit is een verwachting, geen meting van het werkelijke weer. Bij een gewijzigde starttijd of duur blijft de eerdere momentopname bewaard, maar hoort de nieuwe tijd bij een nieuwe opname.
+- Een databaseplanning controleert elke minuut of een gestart speelmoment nog een opname nodig heeft, ook zonder websitebezoekers. Bij fouten wordt tot één uur na de start opnieuw geprobeerd. Oudere evenementen worden niet achteraf ingevuld.
 - Vanaf windkracht 6 of windstoten van 50 km/u verschijnt op de speelmomentkaart een waarschuwing; in het aanmaak-/wijzigformulier kleurt alleen het windicoon.
-- Vereist de migraties [`20270105_weather_forecast_cache.sql`](supabase/migrations/20270105_weather_forecast_cache.sql) en [`20270106_drop_weather_cache.sql`](supabase/migrations/20270106_drop_weather_cache.sql), plus de uitgerolde functie (`supabase functions deploy refresh-weather`).
+- Vereist de migraties [`20270105_weather_forecast_cache.sql`](supabase/migrations/20270105_weather_forecast_cache.sql), [`20270106_drop_weather_cache.sql`](supabase/migrations/20270106_drop_weather_cache.sql), [`20270109_event_weather_snapshots.sql`](supabase/migrations/20270109_event_weather_snapshots.sql) en [`20270110_event_weather_service_access.sql`](supabase/migrations/20270110_event_weather_service_access.sql), plus de uitgerolde functie (`supabase functions deploy refresh-weather`).
+
+Voor de automatische opslag moeten `pg_cron`, `pg_net` en Supabase Vault beschikbaar zijn. Maak eenmalig in Vault de secrets `weather_project_url` (de project-URL) en `weather_anon_key` (de **legacy anon JWT-key**, niet de service-role-key) aan. Bijvoorbeeld via de Supabase SQL-editor:
+
+```sql
+select vault.create_secret('<project-url>', 'weather_project_url');
+select vault.create_secret('<legacy-anon-key>', 'weather_anon_key');
+```
+
+De migratie plant de taak `capture-event-weather`. Controleer bij problemen de taakgeschiedenis in `cron.job_run_details`, de Edge Function-logs en de HTTP-antwoorden in `net._http_response`; een succesvolle taak betekent alleen dat het HTTP-verzoek is ingepland.
 
 ## Tech stack
 

@@ -15,6 +15,7 @@ import {
   getWeekLabel,
 } from './timeline/timeWindow'
 import { useForecast } from './timeline/useForecast'
+import { useEventWeather } from './timeline/useEventWeather'
 import { useTimelineData } from './timeline/useTimelineData'
 import { summarizeWeather } from './timeline/weather'
 import type { EventItem, TimelineProps } from './timeline/types'
@@ -90,6 +91,7 @@ export default function Timeline({
   })
 
   const forecast = useForecast()
+  const eventWeather = useEventWeather(selectedEventId, userId)
   const [now, setNow] = useState(() => new Date())
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [pendingDeleteEvent, setPendingDeleteEvent] = useState<EventItem | null>(null)
@@ -282,6 +284,15 @@ export default function Timeline({
             const weatherVisible =
               weatherOpen || (weatherPopoverHoveredEventId === event.id && weatherPopoverDismissedEventId !== event.id)
             const allowDelete = canDeleteEventForUser(event)
+            const storedWeather = eventWeather.get(event.id)
+            const snapshot = storedWeather
+              && new Date(storedWeather.starts_at).getTime() === eventStart.getTime()
+              && storedWeather.duration_minutes === event.durationMinutes ? storedWeather : undefined
+            const weather = summarizeWeather(snapshot?.hourly ?? forecast, eventStart, event.durationMinutes, now)
+            if (weather && snapshot) {
+              weather.snapshotCapturedAt = snapshot.captured_at
+              weather.snapshotForecastFetchedAt = snapshot.forecast_fetched_at
+            }
 
             return (
               <div key={event.id} className="relative">
@@ -305,7 +316,7 @@ export default function Timeline({
                   isAuthenticated={isAuthenticated}
                   isAdmin={isAdmin}
                   isNextUpcoming={nextUpcomingEventId === event.id}
-                  weather={summarizeWeather(forecast, eventStart, event.durationMinutes, now)}
+                  weather={weather}
                   weatherOpen={weatherOpen}
                   weatherVisible={weatherVisible}
                   onToggleWeatherOpen={() => {

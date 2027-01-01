@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { getWindWarning, summarizeWeather, toBeaufort } from '../src/components/timeline/weather.ts'
+import { eventForecast } from '../supabase/functions/refresh-weather/snapshot.ts'
 
 const first = Date.parse('2027-01-03T12:00:00+01:00')
 const series = (...values: number[]) => values
@@ -58,4 +59,24 @@ test('identifies whether wind, gusts or both cause the warning', () => {
 test('returns nothing when the forecast does not cover the whole event', () => {
   assert.equal(summarizeWeather(hourly, new Date(first + 2 * 3600_000), 120, now), null)
   assert.equal(summarizeWeather(hourly, new Date(first - 3600_000), 120, now), null)
+})
+
+test('stores only the event hours and the following hour needed for precipitation', () => {
+  const snapshot = eventForecast(hourly, new Date(first + 30 * 60_000).toISOString(), 120)
+  assert.deepEqual(snapshot?.time, hourly.time)
+  assert.deepEqual(snapshot?.precipitation, hourly.precipitation)
+  assert.deepEqual(
+    summarizeWeather(snapshot, new Date(first + 30 * 60_000), 120, now),
+    summarizeWeather(hourly, new Date(first + 30 * 60_000), 120, now),
+  )
+
+  const shorter = eventForecast(hourly, new Date(first).toISOString(), 120)
+  assert.deepEqual(shorter?.time, hourly.time.slice(0, 3))
+})
+
+test('does not store incomplete or invalid event forecasts', () => {
+  assert.equal(eventForecast(hourly, new Date(first + 2 * 3600_000).toISOString(), 120), null)
+  assert.equal(eventForecast(hourly, 'not a date', 120), null)
+  assert.equal(eventForecast(hourly, new Date(first + 30 * 60_000).toISOString(), 0), null)
+  assert.equal(eventForecast({ ...hourly, temperature_2m: [null, 6, 8, 20] }, new Date(first).toISOString(), 60), null)
 })

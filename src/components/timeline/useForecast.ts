@@ -18,12 +18,17 @@ export function useForecast(): ForecastHourly | null {
     const isStale = (): boolean => Date.now() - fetchedAt >= WEATHER_CACHE_TTL_MS
 
     const readCache = async (): Promise<void> => {
-      const { data } = await client
+      const { data, error } = await client
         .from('weather_forecast_cache')
         .select('payload,fetched_at')
         .eq('cache_key', FORECAST_CACHE_KEY)
         .maybeSingle()
-      if (cancelled || !data) return
+      if (cancelled) return
+      if (error) {
+        console.error('Weersverwachting kon niet worden geladen:', error)
+        return
+      }
+      if (!data) return
       fetchedAt = new Date(data.fetched_at).getTime()
       setForecast((data.payload as { hourly: ForecastHourly }).hourly)
     }
@@ -32,7 +37,8 @@ export function useForecast(): ForecastHourly | null {
       if (!isStale()) return
       await readCache()
       if (cancelled || !isStale()) return
-      await client.functions.invoke('refresh-weather')
+      const { error } = await client.functions.invoke('refresh-weather')
+      if (error) console.error('Weersverwachting kon niet worden vernieuwd:', error)
       if (!cancelled) await readCache()
     }
 

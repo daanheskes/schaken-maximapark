@@ -68,7 +68,9 @@ export function WeatherPopover({
   const weatherAmount = weatherPrecipitation != null ? `${weatherPrecipitation.toFixed(1).replace('.', ',')} mm` : null
   const WeatherIcon = getWeatherIcon(weather.weatherCode, rainExpected)
   const chanceLabel =
-    !weather.isPast && weatherProbability != null ? ` · ${Math.round(weatherProbability)}% kans op neerslag` : ''
+    (!weather.isPast || weather.snapshotCapturedAt) && weatherProbability != null
+      ? ` · ${Math.round(weatherProbability)}% kans op neerslag`
+      : ''
   const tempLabel = weather.temperature != null ? ` · ${Math.round(weather.temperature)} °C` : ''
   const windWarning = weather.isPast ? null : getWindWarning(weather)
   const windDescription = describeWind(weather)
@@ -107,8 +109,14 @@ export function WeatherPopover({
         role="tooltip"
       >
         <p className="mb-1 font-medium text-zinc-200">
-          Weersverwachting {startLabel}–{endLabel}
+          Weersverwachting {startLabel}–{endLabel}{weather.snapshotCapturedAt ? ' (opgeslagen)' : ''}
         </p>
+        {weather.snapshotCapturedAt && weather.snapshotForecastFetchedAt && (
+          <p className="mb-1 text-xs text-zinc-400">
+            Opgeslagen {new Date(weather.snapshotCapturedAt).toLocaleString('nl-NL', { timeZone: 'Europe/Amsterdam' })};
+            verwachting opgehaald {new Date(weather.snapshotForecastFetchedAt).toLocaleString('nl-NL', { timeZone: 'Europe/Amsterdam' })}.
+          </p>
+        )}
         <p className="text-zinc-300">
           {weatherDescription}
           {tempLabel}
@@ -138,7 +146,7 @@ export function WeatherPopover({
             const hourlyWindWarning = weather.isPast ? null : weather.hourlyWindWarnings[index]
             return (
               <div key={time} className="flex min-w-[2.75rem] flex-1 flex-col items-center gap-1">
-                {!weather.isPast && (
+                {(!weather.isPast || weather.snapshotCapturedAt) && (
                   <span className="text-[10px] font-medium text-sky-400" title="Kans op neerslag">
                     {Math.round(probability)}%
                   </span>
