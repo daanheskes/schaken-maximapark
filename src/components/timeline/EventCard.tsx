@@ -221,7 +221,7 @@ export function EventCard({
       }`}
     >
       <CardHeader
-        className={`relative pb-3 ${
+        className={`relative p-4 pb-3 sm:p-6 sm:pb-3 ${
           chatAvailable && (onEditEvent || (canDelete && onDeleteEvent))
             ? 'sm:pr-44'
             : chatAvailable || onEditEvent || (canDelete && onDeleteEvent)
@@ -265,7 +265,7 @@ export function EventCard({
           )}
 
           {(onEditEvent || (canDelete && onDeleteEvent)) && (
-            <div ref={menuRef} className="relative">
+            <div ref={menuRef} className="relative ml-auto">
               <Button
                 type="button"
                 variant="outline"
@@ -315,7 +315,7 @@ export function EventCard({
         </div>
       </CardHeader>
 
-      <CardContent>
+      <CardContent className="p-4 pt-0 sm:p-6 sm:pt-0">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <Badge variant="outline" className="border-zinc-700 text-zinc-300">{event.tag}</Badge>
           {showAdminOnlyOutline && (
@@ -506,7 +506,6 @@ export function EventCard({
             chatNames={chatNames}
             chatRatings={chatRatings}
             selectedMessage={chatSelectedMessage}
-            allowWithdrawal={!withdrawalClosed}
             isSending={chatSending}
             cooldownSeconds={cooldownSeconds}
             onSelectMessage={onSelectChatMessage}

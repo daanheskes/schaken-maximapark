@@ -661,7 +661,7 @@ export function useTimelineData({
   }
 
   const sendChatMessage = async (eventId: string): Promise<void> => {
-    const message = chatSelectedMessage[eventId]
+    const message = chatSelectedMessage[eventId]?.trim()
     if (!supabase || !isAuthenticated || !message) return
     setChatSendingEventId(eventId)
     const { error } = await supabase.rpc('post_event_chat_message', { p_event_id: eventId, p_message: message })

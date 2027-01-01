@@ -4,13 +4,6 @@ import { Button } from '@ui/button'
 import { getChatTimestamp, getInitials } from './timeWindow'
 import type { ChatMessage, PlayerRating } from './types'
 
-const presetMessages = [
-  'Ik ben er vandaag bij!',
-  'Ik ben er binnen 10 minuten...',
-  'Ik kom vandaag wat later...',
-  'Ik kom helaas niet meer.',
-]
-
 interface EventChatProps {
   eventId: string
   eventTitle?: string
@@ -22,7 +15,6 @@ interface EventChatProps {
   chatNames: Record<string, string>
   chatRatings: Record<string, PlayerRating>
   selectedMessage: string
-  allowWithdrawal: boolean
   isSending: boolean
   cooldownSeconds: number
   onSelectMessage: (message: string) => void
@@ -40,7 +32,6 @@ export function EventChat({
   chatNames,
   chatRatings,
   selectedMessage,
-  allowWithdrawal,
   isSending,
   cooldownSeconds,
   onSelectMessage,
@@ -123,16 +114,11 @@ export function EventChat({
                 {getInitials(chatNames[message.user_id ?? ''] ?? 'Speler')}
               </span>
               <p className="min-w-0 break-words">
-                <span className="font-medium text-zinc-100">
+                <span className={message.user_id === userId ? 'font-bold text-zinc-100' : 'font-medium text-zinc-100'}>
                   {chatNames[message.user_id ?? ''] ?? 'Speler'}
                 </span>
                 {rating != null && (
                   <span className="ml-1 text-[11px] text-zinc-500">({String(rating)})</span>
-                )}
-                {message.user_id === userId && (
-                  <span className="ml-1.5 rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-black">
-                    Jij
-                  </span>
                 )}
                 : {message.message}
               </p>
@@ -146,29 +132,31 @@ export function EventChat({
 
       {isAuthenticated && (
         <div className="border-t border-zinc-800 bg-zinc-900/80 p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <select
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (selectedMessage.trim() && cooldownSeconds === 0 && !isSending) onSend()
+            }}
+          >
+            <input
+              type="text"
               value={selectedMessage}
+              maxLength={500}
               disabled={cooldownSeconds > 0 || isSending}
               onChange={(e) => onSelectMessage(e.target.value)}
-              className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white"
-            >
-              <option value="">Kies een bericht...</option>
-              {presetMessages.map((m) => (
-                <option key={m} value={m} disabled={!allowWithdrawal && m === 'Ik kom helaas niet meer.'}>
-                  {m}
-                </option>
-              ))}
-            </select>
+              placeholder="Typ een bericht..."
+              className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white placeholder:text-zinc-500"
+            />
             <Button
               type="button"
               onClick={onSend}
-              disabled={!selectedMessage || cooldownSeconds > 0 || isSending || (!allowWithdrawal && selectedMessage === 'Ik kom helaas niet meer.')}
+              disabled={!selectedMessage.trim() || cooldownSeconds > 0 || isSending}
               className="bg-green-700 hover:bg-green-600"
             >
               Versturen
             </Button>
-          </div>
+          </form>
           {cooldownSeconds > 0 && (
             <p className="mt-1.5 text-xs text-zinc-400">
               Wachten: {Math.floor(cooldownSeconds / 60)}:{String(cooldownSeconds % 60).padStart(2, '0')}

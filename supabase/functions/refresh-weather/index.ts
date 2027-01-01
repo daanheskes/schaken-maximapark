@@ -9,8 +9,8 @@ const corsHeaders = {
 // Keep in sync with src/components/timeline/weather.ts.
 const FORECAST_CACHE_KEY = 'maximapark_knmi_15d'
 const FORECAST_TTL_MS = 60 * 60 * 1000 // 1 uur
-const LATITUDE = '52.1014876'
-const LONGITUDE = '5.0246987'
+const LATITUDE = '52.095738666362806'
+const LONGITUDE = '5.023266384239185'
 
 const HOURLY_VARIABLES = [
   'temperature_2m',

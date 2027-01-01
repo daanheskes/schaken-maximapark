@@ -246,12 +246,12 @@ export default function Timeline({
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-3xl">
-      <div className="mb-6 flex items-center justify-between gap-3">
-        <h1 className="text-2xl sm:text-3xl font-bold text-white">
+      <div className="mb-6 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+        <h1 className="text-2xl font-bold text-white sm:min-w-0 sm:flex-1 sm:text-3xl">
           {selectedEventId ? 'Speelmoment' : 'Aankomende Speelmomenten'}
         </h1>
         {!selectedEventId && (
-          <Button type="button" onClick={() => setCreateModalOpen(true)} className="bg-green-600 hover:bg-green-700 text-white">
+          <Button type="button" onClick={() => setCreateModalOpen(true)} className="shrink-0 whitespace-nowrap bg-green-600 text-white hover:bg-green-700 sm:ml-auto">
             Evenement toevoegen
           </Button>
         )}
