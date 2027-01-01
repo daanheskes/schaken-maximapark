@@ -61,8 +61,8 @@ De toernooimodule vereist de migraties [`20261229_tournament_system.sql`](supaba
 - Het weer voor het Máximapark komt van Open-Meteo (KNMI-model), 15 dagen vooruit en 7 dagen terug.
 - De verwachting staat in de eigen tabel `weather_forecast_cache`. Pas als die ouder is dan 1 uur haalt de Edge Function `refresh-weather` haar opnieuw op.
 - De app berekent per speelmoment het weer voor de gekozen start- en eindtijd, ook al tijdens het aanmaken of wijzigen.
-- Vanaf windkracht 6 of windstoten van 50 km/u verschijnt een waarschuwing dat het te hard waait om in het park te schaken.
-- Vereist de migratie [`20270105_weather_forecast_cache.sql`](supabase/migrations/20270105_weather_forecast_cache.sql) en de uitgerolde functie (`supabase functions deploy refresh-weather`).
+- Vanaf windkracht 6 of windstoten van 50 km/u verschijnt op de speelmomentkaart een waarschuwing; in het aanmaak-/wijzigformulier kleurt alleen het windicoon.
+- Vereist de migraties [`20270105_weather_forecast_cache.sql`](supabase/migrations/20270105_weather_forecast_cache.sql) en [`20270106_drop_weather_cache.sql`](supabase/migrations/20270106_drop_weather_cache.sql), plus de uitgerolde functie (`supabase functions deploy refresh-weather`).
 
 ## Tech stack
 

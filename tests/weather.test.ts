@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { summarizeWeather, toBeaufort } from '../src/components/timeline/weather.ts'
+import { getWindWarning, summarizeWeather, toBeaufort } from '../src/components/timeline/weather.ts'
 
 const first = Date.parse('2027-01-03T12:00:00+01:00')
 const series = (...values: number[]) => values
@@ -24,12 +24,35 @@ test('summarizes exactly the hours of the event', () => {
   assert.equal(weather?.windSpeed, 14)
   assert.equal(weather?.windGusts, 55)
   assert.equal(weather?.tooWindy, true)
+  assert.deepEqual(weather?.hourlyWindWarnings, [null, 'Te harde windstoten om prettig in het park te schaken.'])
+})
+
+test('marks only the hours affected by strong wind or gusts', () => {
+  const forecast = {
+    ...hourly,
+    wind_speed_10m: series(10, 10, 39, 10),
+    wind_gusts_10m: series(90, 50, 20, 20),
+  }
+  const weather = summarizeWeather(forecast, new Date(first), 180, now)
+  assert.deepEqual(weather?.hourlyWindWarnings, [
+    'Te harde windstoten om prettig in het park te schaken.',
+    'Te veel wind om prettig in het park te schaken.',
+    'Te veel wind om prettig in het park te schaken.',
+  ])
 })
 
 test('only warns about wind that is too strong', () => {
   assert.equal(summarizeWeather(hourly, new Date(first), 60, now)?.tooWindy, false)
   assert.equal(toBeaufort(38), 5)
   assert.equal(toBeaufort(39), 6)
+})
+
+test('identifies whether wind, gusts or both cause the warning', () => {
+  assert.equal(getWindWarning({ windSpeed: 38, windGusts: 49 }), null)
+  assert.equal(getWindWarning({ windSpeed: 39, windGusts: 49 }), 'Te veel wind om prettig in het park te schaken.')
+  assert.equal(getWindWarning({ windSpeed: 28, windGusts: 50 }), 'Te harde windstoten om prettig in het park te schaken.')
+  assert.equal(getWindWarning({ windSpeed: 39, windGusts: 50 }), 'Te veel wind en te harde windstoten om prettig in het park te schaken.')
+  assert.equal(getWindWarning({ windGusts: 50 }), 'Te harde windstoten om prettig in het park te schaken.')
 })
 
 test('returns nothing when the forecast does not cover the whole event', () => {

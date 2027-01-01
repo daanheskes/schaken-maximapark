@@ -177,19 +177,6 @@ revoke all on function public.post_event_chat_message(text, text),
 grant execute on function public.post_event_chat_message(text, text),
   public.post_event_chat_message(text, text, boolean) to authenticated;
 
-create function public.invalidate_event_weather()
-returns trigger language plpgsql security definer set search_path = public
-as $$
-begin
-  if (new.starts_at at time zone 'Europe/Amsterdam')::date is distinct from
-     (old.starts_at at time zone 'Europe/Amsterdam')::date then
-    delete from public.weather_cache where event_id = new.id;
-  end if;
-  return new;
-end;
-$$;
-create trigger events_invalidate_weather after update of starts_at on public.events
-for each row execute function public.invalidate_event_weather();
-revoke all on function public.guard_finished_tournament_registration(), public.guard_tournament_withdrawal(),
-  public.invalidate_event_weather() from public, anon, authenticated;
+revoke all on function public.guard_finished_tournament_registration(), public.guard_tournament_withdrawal()
+  from public, anon, authenticated;
 notify pgrst, 'reload schema';

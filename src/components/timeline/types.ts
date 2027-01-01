@@ -75,6 +75,9 @@ export interface WeatherSummary {
   windGusts?: number
   tooWindy: boolean
   hourlyTimes: number[]
+  hourlyTemperatures: number[]
+  hourlyWeatherCodes: Array<number | undefined>
+  hourlyWindWarnings: Array<string | null>
   hourlyPrecipitation: number[]
   hourlyPrecipitationProbability: number[]
   isPast: boolean

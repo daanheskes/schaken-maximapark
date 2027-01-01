@@ -85,7 +85,7 @@ export const getCountdownLabel = (event: EventItem, now: Date): string => {
   const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
   const eventUtc = Date.UTC(eventStart.getFullYear(), eventStart.getMonth(), eventStart.getDate())
   const days = Math.max(1, Math.round((eventUtc - todayUtc) / DAY_IN_MS))
-  return `Start over ${days} ${days === 1 ? 'dag' : 'dagen'}`
+  return `Over ${days} ${days === 1 ? 'dag' : 'dagen'}`
 }
 
 export const getIsoWeek = (date: Date): number => {

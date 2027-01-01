@@ -219,7 +219,6 @@ test('late tournament registration, withdrawal protection and event edits', asyn
         user_id uuid, display_name text, brings_pieces boolean, brings_board boolean, role text,
         status text default 'joined', unique(tournament_id, user_id));
       create table player_stats (user_id uuid, park_id text, participations int, check_ins int, primary key(user_id, park_id));
-      create table weather_cache (event_id text primary key);
       create function is_admin_user(uuid) returns boolean language sql as $$ select false $$;
       create function is_barista_user(uuid) returns boolean language sql as $$ select false $$;
       create view visible_events as select e.*, 0::integer as registration_count, true as is_publicly_visible from events e;
@@ -239,7 +238,6 @@ test('late tournament registration, withdrawal protection and event edits', asyn
         ('10000000-0000-0000-0000-000000000002', 'Late speler');
       insert into registrations(event_id,user_id) select 'live',
         ('20000000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid from generate_series(1,4) i;
-      insert into weather_cache values ('live');
       grant usage on schema public, auth to anon, authenticated;
       grant select, insert, update, delete on registrations to authenticated;
       grant select, update on events to authenticated;
@@ -304,7 +302,6 @@ test('late tournament registration, withdrawal protection and event edits', asyn
     const edited = await db.query("update events set title='Nieuwe toernooinaam', starts_at=starts_at + interval '1 day' where id='live' returning title")
     assert.deepEqual(edited.rows, [{ title: 'Nieuwe toernooinaam' }])
     await db.exec('reset role')
-    assert.equal((await db.query('select * from weather_cache')).rows.length, 0)
     await db.exec("select set_config('test.user_id','10000000-0000-0000-0000-000000000002',false); set role authenticated")
     await db.exec("insert into registrations(event_id,user_id) values ('live',auth.uid())")
     await db.exec("reset role; update tournaments set status='finished' where event_id='live'; set role authenticated")

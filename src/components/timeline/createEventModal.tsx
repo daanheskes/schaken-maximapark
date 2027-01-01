@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { Wind } from 'lucide-react'
 import { Button } from '@ui/button'
 import { DatePickerField } from './DatePickerField'
+import { DEFAULT_DURATION_HOURS } from './time'
 import { EVENT_TAGS, formatLeadTimeRequirement, formatTimeHM } from './timeWindow'
-import { formatWind, summarizeWeather } from './weather'
+import { describeWind, summarizeWeather } from './weather'
 import { getWeatherDescription } from './weatherFormat'
 import type { CreateEventInput, EventItem, EventTag, EventVisibility, ForecastHourly } from './types'
 
@@ -115,7 +117,9 @@ export function CreateEventModal({
   const [dateError, setDateError] = useState<string | null>(null)
   const [startTime, setStartTime] = useState(event ? formatTimeHM(event.startsAt) : '13:00')
   const [timeError, setTimeError] = useState<string | null>(null)
-  const [durationHours, setDurationHours] = useState(event ? String(event.durationMinutes / 60) : '2')
+  const [durationHours, setDurationHours] = useState(
+    String(event ? event.durationMinutes / 60 : DEFAULT_DURATION_HOURS)
+  )
   const [tag, setTag] = useState<EventTag>(event?.tag ?? 'Standaard')
   const [visibility, setVisibility] = useState<EventVisibility>(event?.visibility ?? (isAdmin ? 'public' : 'private'))
 
@@ -433,22 +437,22 @@ export function CreateEventModal({
           </div>
 
           {selectedTime && forecast && (
-            <div
-              className={`rounded-md border p-3 text-xs ${
-                weather?.tooWindy && !weather.isPast
-                  ? 'border-amber-500/60 bg-amber-950/50 text-amber-200'
-                  : 'border-zinc-800 bg-zinc-900/80 text-zinc-300'
-              }`}
-            >
+            <div className="rounded-md border border-zinc-800 bg-zinc-900/80 p-3 text-xs text-zinc-300">
               {weather ? (
                 <>
                   <span className="font-semibold">Weersverwachting:</span> {getWeatherDescription(weather.weatherCode)}
                   {weather.temperature != null && ` · ${Math.round(weather.temperature)} °C`}
                   {weather.apparentTemperature != null &&
                     ` (voelt als ${Math.round(weather.apparentTemperature)} °C)`}
-                  {weather.tooWindy && !weather.isPast && (
-                    <p className="mt-1">
-                      <span className="font-semibold">Te veel wind om in het park te schaken.</span> {formatWind(weather)}.
+                  {!weather.isPast && weather.precipitationProbability != null &&
+                    ` · ${Math.round(weather.precipitationProbability)}% kans op neerslag`}
+                  {describeWind(weather) && (
+                    <p className="mt-1 flex items-center gap-1.5 text-zinc-400">
+                      <Wind
+                        aria-hidden="true"
+                        className={`h-3.5 w-3.5 shrink-0 ${weather.tooWindy && !weather.isPast ? 'text-amber-400' : ''}`}
+                      />
+                      {describeWind(weather)}
                     </p>
                   )}
                 </>

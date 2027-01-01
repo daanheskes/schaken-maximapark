@@ -12,6 +12,29 @@ const BEAUFORT_LOWER_BOUNDS_KMH = [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 11
 export const toBeaufort = (kmh: number): number =>
   BEAUFORT_LOWER_BOUNDS_KMH.filter((bound) => Math.round(kmh) >= bound).length
 
+export function getWindWarning(weather: Pick<WeatherSummary, 'windSpeed' | 'windGusts'>): string | null {
+  const strongWind = (weather.windSpeed ?? 0) >= MAX_WIND_SPEED_KMH
+  const strongGusts = (weather.windGusts ?? 0) >= MAX_WIND_GUSTS_KMH
+  if (strongWind && strongGusts) return 'Te veel wind en te harde windstoten om prettig in het park te schaken.'
+  if (strongWind) return 'Te veel wind om prettig in het park te schaken.'
+  if (strongGusts) return 'Te harde windstoten om prettig in het park te schaken.'
+  return null
+}
+
+export function describeWind(weather: WeatherSummary): string | null {
+  if (weather.windSpeed == null) return null
+  const force = toBeaufort(weather.windSpeed)
+  const description =
+    force <= 1 ? 'Vrijwel windstil'
+      : force === 2 ? 'Weinig wind'
+        : force === 3 ? 'Licht briesje'
+          : force === 4 ? 'Matige wind'
+            : force === 5 ? 'Stevige wind'
+              : force === 6 ? 'Harde wind'
+                : 'Zeer harde wind'
+  return (weather.windGusts ?? 0) >= MAX_WIND_GUSTS_KMH ? `${description}, met flinke windstoten` : description
+}
+
 const isNumber = (value: number | null | undefined): value is number => value != null
 
 const average = (values: number[]): number | undefined =>
@@ -64,10 +87,12 @@ export function summarizeWeather(
   // Open-Meteo reports precipitation and gusts over the preceding hour, so those use `to`.
   const precipitation = slots.map(({ to }) => hourly.precipitation[to] ?? 0)
   const probability = slots.map(({ to }) => hourly.precipitation_probability[to] ?? 0)
-  const windSpeed = highest(
-    slots.flatMap(({ from, to }) => [hourly.wind_speed_10m[from], hourly.wind_speed_10m[to]]).filter(isNumber)
-  )
-  const windGusts = highest(slots.map(({ to }) => hourly.wind_gusts_10m[to]).filter(isNumber))
+  const hourlyWind = slots.map(({ from, to }) => ({
+    windSpeed: highest([hourly.wind_speed_10m[from], hourly.wind_speed_10m[to]].filter(isNumber)),
+    windGusts: hourly.wind_gusts_10m[to] ?? undefined,
+  }))
+  const windSpeed = highest(hourlyWind.map((wind) => wind.windSpeed).filter(isNumber))
+  const windGusts = highest(hourlyWind.map((wind) => wind.windGusts).filter(isNumber))
 
   return {
     temperature: average(slots.map(({ from }) => hourly.temperature_2m[from]).filter(isNumber)),
@@ -77,8 +102,11 @@ export function summarizeWeather(
     weatherCode: dominantCode(slots.map(({ from }) => hourly.weather_code[from]).filter(isNumber)),
     windSpeed,
     windGusts,
-    tooWindy: (windSpeed ?? 0) >= MAX_WIND_SPEED_KMH || (windGusts ?? 0) >= MAX_WIND_GUSTS_KMH,
+    tooWindy: getWindWarning({ windSpeed, windGusts }) !== null,
     hourlyTimes: slots.map(({ time }) => time),
+    hourlyTemperatures: slots.map(({ from }) => hourly.temperature_2m[from] as number),
+    hourlyWeatherCodes: slots.map(({ from }) => hourly.weather_code[from] ?? undefined),
+    hourlyWindWarnings: hourlyWind.map(getWindWarning),
     hourlyPrecipitation: precipitation,
     hourlyPrecipitationProbability: probability,
     isPast: end < now.getTime(),
