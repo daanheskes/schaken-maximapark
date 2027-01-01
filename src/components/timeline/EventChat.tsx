@@ -22,6 +22,7 @@ interface EventChatProps {
   chatNames: Record<string, string>
   chatRatings: Record<string, PlayerRating>
   selectedMessage: string
+  allowWithdrawal: boolean
   isSending: boolean
   cooldownSeconds: number
   onSelectMessage: (message: string) => void
@@ -39,6 +40,7 @@ export function EventChat({
   chatNames,
   chatRatings,
   selectedMessage,
+  allowWithdrawal,
   isSending,
   cooldownSeconds,
   onSelectMessage,
@@ -153,7 +155,7 @@ export function EventChat({
             >
               <option value="">Kies een bericht...</option>
               {presetMessages.map((m) => (
-                <option key={m} value={m}>
+                <option key={m} value={m} disabled={!allowWithdrawal && m === 'Ik kom helaas niet meer.'}>
                   {m}
                 </option>
               ))}
@@ -161,7 +163,7 @@ export function EventChat({
             <Button
               type="button"
               onClick={onSend}
-              disabled={!selectedMessage || cooldownSeconds > 0 || isSending}
+              disabled={!selectedMessage || cooldownSeconds > 0 || isSending || (!allowWithdrawal && selectedMessage === 'Ik kom helaas niet meer.')}
               className="bg-green-700 hover:bg-green-600"
             >
               Versturen

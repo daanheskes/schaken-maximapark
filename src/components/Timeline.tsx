@@ -1,21 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Button } from '@ui/button'
-import { supabase } from '@/lib/supabase'
+import { navigate } from '@/lib/navigate'
+import { TournamentPanel } from './tournament/TournamentPanel'
 import { ConfirmDeleteModal } from './timeline/ConfirmDeleteModal'
 import { CreateEventModal } from './timeline/createEventModal'
 import { DeletedEventsSection } from './timeline/DeletedEventsSection'
 import { EventCard } from './timeline/EventCard'
-import { MINUTE_IN_MS, SECOND_IN_MS, WEATHER_CACHE_TTL_MS } from './timeline/time'
+import { MINUTE_IN_MS, SECOND_IN_MS } from './timeline/time'
 import {
   canUserSeeEvent,
-  formatDateForApi,
   formatTimeHM,
   getEventStart,
   getIsoWeek,
   getWeekLabel,
 } from './timeline/timeWindow'
+import { useForecast } from './timeline/useForecast'
 import { useTimelineData } from './timeline/useTimelineData'
-import type { EventItem, TimelineProps, WeatherSummary } from './timeline/types'
+import { summarizeWeather } from './timeline/weather'
+import type { EventItem, TimelineProps } from './timeline/types'
 
 export type { RatingOption, Participant, EventItem, ChatMessage, TimelineProps } from './timeline/types'
 
@@ -26,12 +28,20 @@ const isFixedRecurringEvent = (event: EventItem): boolean => {
   return hasFixedIdPattern || (isSunday1300 && !event.createdBy)
 }
 
+function dateFromEventId(eventId: string): Date | null {
+  const iso = /^(?:event-|maximapark-)(\d{4})-(\d{2})-(\d{2})(?:-\d{4})?$/i.exec(eventId)
+  const compact = /^maximapark-(\d{4})(\d{2})(\d{2})-\d{4}$/i.exec(eventId)
+  const match = iso ?? compact
+  return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null
+}
+
 export default function Timeline({
   isAuthenticated,
   userId,
   profile,
   isAdmin,
   selectedEventId = null,
+  tournamentView = false,
   onRequireAuth,
   onOpenAccount,
 }: TimelineProps): React.JSX.Element {
@@ -40,11 +50,8 @@ export default function Timeline({
     eventsInitialized,
     loadError,
     setLoadError,
-    weatherByEvent,
-    setWeatherByEvent,
-    tournamentsByEvent,
-    playerNames,
     creatingEvent,
+    editingEventId,
     deletingEventId,
     adminBusyUserId,
     eventManualCounts,
@@ -58,6 +65,7 @@ export default function Timeline({
     chatSendingEventId,
     chatCooldownUntil,
     createEvent,
+    editEvent,
     deleteEvent,
     restoreEvent,
     toggleRegistration,
@@ -69,8 +77,8 @@ export default function Timeline({
     kickParticipant,
     banParticipant,
     sendChatMessage,
-    reportMatchScore,
-    createOrAdvanceTournament,
+    updateBoardForRegistration,
+    updateCartExtrasForRegistration,
   } = useTimelineData({
     isAuthenticated,
     userId,
@@ -81,9 +89,11 @@ export default function Timeline({
     onOpenAccount,
   })
 
+  const forecast = useForecast()
   const [now, setNow] = useState(() => new Date())
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [pendingDeleteEvent, setPendingDeleteEvent] = useState<EventItem | null>(null)
+  const [editingEvent, setEditingEvent] = useState<EventItem | null>(null)
   const [openParticipantDetails, setOpenParticipantDetails] = useState<Set<string>>(new Set())
   const [adminEventId, setAdminEventId] = useState<string | null>(null)
   const [chatExpanded, setChatExpanded] = useState<Record<string, boolean>>({})
@@ -101,52 +111,6 @@ export default function Timeline({
     const interval = window.setInterval(() => setNow(new Date()), SECOND_IN_MS)
     return () => window.clearInterval(interval)
   }, [])
-
-  useEffect(() => {
-    if (events.length === 0 || !supabase) return
-    const weatherClient = supabase
-    let cancelled = false
-
-    const loadWeather = async (): Promise<void> => {
-      const eventIds = events.map((e) => e.id)
-      const { data: rows, error } = await weatherClient
-        .from('weather_cache')
-        .select('event_id,weather,fetched_at')
-        .in('event_id', eventIds)
-      if (cancelled || error) return
-
-      const freshCutoff = Date.now() - WEATHER_CACHE_TTL_MS
-      const cached = Object.fromEntries(
-        (rows ?? [])
-          .filter((row) => new Date(row.fetched_at).getTime() >= freshCutoff)
-          .map((row) => [row.event_id, row.weather as WeatherSummary])
-      )
-      setWeatherByEvent(cached)
-
-      const staleEvents = events.filter((e) => !cached[e.id])
-      if (staleEvents.length === 0) return
-
-      await weatherClient.functions.invoke('refresh-weather', {
-        body: { events: staleEvents.map((e) => ({ id: e.id, date: formatDateForApi(e.startsAt) })) },
-      })
-      if (cancelled) return
-
-      const { data: refreshedRows } = await weatherClient
-        .from('weather_cache')
-        .select('event_id,weather')
-        .in('event_id', staleEvents.map((e) => e.id))
-      if (cancelled) return
-      setWeatherByEvent((current) => ({
-        ...current,
-        ...Object.fromEntries((refreshedRows ?? []).map((row) => [row.event_id, row.weather as WeatherSummary])),
-      }))
-    }
-
-    void loadWeather()
-    return () => {
-      cancelled = true
-    }
-  }, [events, setWeatherByEvent])
 
   const canDeleteEventForUser = (event: EventItem): boolean => {
     if (isFixedRecurringEvent(event)) return false
@@ -167,8 +131,7 @@ export default function Timeline({
     }
 
     if (wasSelected) {
-      window.history.pushState({}, '', '/')
-      window.dispatchEvent(new PopStateEvent('popstate'))
+      navigate('/')
     }
   }
 
@@ -189,7 +152,7 @@ export default function Timeline({
 
   const visibleEvents = events
     .filter((event) => !event.deletedAt && !event.isArchived)
-    .filter((event) => canUserSeeEvent(event, now, userId, isAdmin))
+    .filter((event) => canUserSeeEvent(event, now, userId, isAdmin, event.id === selectedEventId))
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
 
   const activeDeletedEvents = events
@@ -202,6 +165,84 @@ export default function Timeline({
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
 
   const nextUpcomingEventId = visibleEvents.find((e) => getEventStart(e).getTime() >= now.getTime())?.id
+  const canEditEvent = (event: EventItem) => isAdmin || Boolean(userId && event.createdBy === userId)
+  const editModal = editingEvent && (
+    <CreateEventModal
+      key={editingEvent.id}
+      event={editingEvent}
+      forecast={forecast}
+      isOpen
+      isAdmin={isAdmin}
+      isSubmitting={editingEventId === editingEvent.id}
+      error={loadError}
+      onClose={() => { setEditingEvent(null); setLoadError(null) }}
+      onSubmit={(input) => editEvent(editingEvent, input)}
+    />
+  )
+  const idDate = selectedEventId ? dateFromEventId(selectedEventId) : null
+  const selectedEvent = selectedEventId ? events.find((event) => event.id === selectedEventId) : undefined
+  const selectedDate = selectedEvent?.startsAt ?? idDate
+  const previousSunday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  previousSunday.setDate(previousSunday.getDate() - (previousSunday.getDay() || 7))
+  const momentIsTooOld = idDate !== null && selectedDate !== null &&
+    new Date(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate()) < previousSunday
+
+  if (momentIsTooOld && (eventsInitialized || selectedEvent)) {
+    return (
+      <section className="mx-auto max-w-3xl rounded-lg border border-zinc-800 bg-zinc-900 p-6 text-center">
+        <h1 className="text-xl font-bold text-white">Dit speelmoment is niet meer beschikbaar</h1>
+        <p className="mt-2 text-zinc-400">Sorry, dit speelmoment is te lang geleden en de data is niet meer beschikbaar.</p>
+        <a href="/" className="mt-5 inline-flex rounded-md bg-green-600 px-4 py-2 font-semibold text-white hover:bg-green-700">
+          Naar de huidige speelmomenten
+        </a>
+      </section>
+    )
+  }
+
+  if (tournamentView) {
+    const tournamentEvent = events.find(
+      (event) =>
+        event.id === selectedEventId &&
+        event.tag === 'Toernooi' &&
+        !event.deletedAt &&
+        canUserSeeEvent(event, now, userId, isAdmin, true)
+    )
+    return (
+      <div className="mx-auto w-full min-w-0 max-w-3xl">
+        <a
+          href="/"
+          onClick={(e) => {
+            e.preventDefault()
+            navigate('/')
+          }}
+          className="mb-2 inline-block text-sm text-zinc-400 hover:text-zinc-100"
+        >
+          ← Alle speelmomenten
+        </a>
+        {loadError && (
+          <div role="alert" className="mb-3 text-sm text-red-300">
+            {loadError}
+          </div>
+        )}
+        {tournamentEvent ? (
+          <TournamentPanel
+            key={tournamentEvent.id}
+            event={tournamentEvent}
+            now={now}
+            userId={userId}
+            isAdmin={isAdmin}
+            onRegister={() => void toggleRegistration(tournamentEvent.id)}
+          />
+        ) : (
+          !loadError && (
+            <p className="text-sm text-zinc-400">
+              {eventsInitialized ? 'Dit toernooi is niet gevonden.' : 'Toernooi laden...'}
+            </p>
+          )
+        )}
+      </div>
+    )
+  }
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-3xl">
@@ -229,8 +270,8 @@ export default function Timeline({
       )}
 
       {visibleEvents.length > 0 && (
-        <div className="relative space-y-4 pl-10">
-          <div className="absolute bottom-5 left-4 top-5 w-px bg-zinc-700" aria-hidden="true" />
+        <div className="relative space-y-4 pl-7 sm:pl-10">
+          <div className="absolute bottom-5 left-3 top-5 w-px bg-zinc-700 sm:left-4" aria-hidden="true" />
           {visibleEvents.map((event, index) => {
             const eventStart = getEventStart(event)
             const week = getIsoWeek(eventStart)
@@ -252,7 +293,7 @@ export default function Timeline({
                   </div>
                 )}
                 <div
-                  className={`absolute -left-[30px] top-7 h-3 w-3 rounded-full border-2 border-zinc-950 ${
+                  className={`absolute -left-[22px] top-7 h-3 w-3 rounded-full border-2 border-zinc-950 sm:-left-[30px] ${
                     isPastEvent ? 'bg-zinc-500' : 'bg-green-600'
                   }`}
                   aria-hidden="true"
@@ -264,9 +305,7 @@ export default function Timeline({
                   isAuthenticated={isAuthenticated}
                   isAdmin={isAdmin}
                   isNextUpcoming={nextUpcomingEventId === event.id}
-                  weather={weatherByEvent[event.id]}
-                  tournament={tournamentsByEvent[event.id]}
-                  playerNames={playerNames}
+                  weather={summarizeWeather(forecast, eventStart, event.durationMinutes, now)}
                   weatherOpen={weatherOpen}
                   weatherVisible={weatherVisible}
                   onToggleWeatherOpen={() => {
@@ -302,17 +341,18 @@ export default function Timeline({
                   chatCooldownUntil={chatCooldownUntil[event.id] ?? 0}
                   onSelectChatMessage={(msg) => setChatSelectedMessage((cur) => ({ ...cur, [event.id]: msg }))}
                   onSendChatMessage={() => void sendChatMessage(event.id)}
-                  onReportMatchScore={reportMatchScore}
-                  onStartOrAdvanceTournament={() => createOrAdvanceTournament(event.id)}
                   copied={copiedEventId === event.id}
                   onShare={() => void shareEvent(event)}
                   canDeleteEvent={allowDelete}
                   isDeletingEvent={deletingEventId === event.id}
                   onDeleteEvent={allowDelete ? () => setPendingDeleteEvent(event) : undefined}
+                  onEditEvent={canEditEvent(event) ? () => { setLoadError(null); setEditingEvent(event) } : undefined}
                   onToggleRegistration={() => void toggleRegistration(event.id)}
                   onUpdateCoffeeCart={(brings) => void updateCoffeeCartForRegistration(event.id, brings)}
                   onUpdatePieces={(hasPieces) => void updatePiecesForRegistration(event.id, hasPieces)}
                   onUpdateClock={(hasClock) => void updateClockForRegistration(event.id, hasClock)}
+                  onUpdateBoard={(bringsBoard) => void updateBoardForRegistration(event.id, bringsBoard)}
+                  onUpdateCartExtras={(extras) => void updateCartExtrasForRegistration(event.id, extras)}
                   adminOpen={adminEventId === event.id}
                   onToggleAdminOpen={() => setAdminEventId((cur) => (cur === event.id ? null : event.id))}
                   adminBusyUserId={adminBusyUserId}
@@ -351,11 +391,13 @@ export default function Timeline({
 
       <CreateEventModal
         isOpen={createModalOpen}
+        forecast={forecast}
         isAdmin={isAdmin}
         isSubmitting={creatingEvent}
         onClose={() => setCreateModalOpen(false)}
         onSubmit={createEvent}
       />
+      {editModal}
     </div>
   )
 }

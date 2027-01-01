@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { MessagesCircle, MoreVertical, Share2, Trash2 } from 'lucide-react'
+import { MessagesCircle, MoreVertical, Pencil, Share2, Trash2, Trophy } from 'lucide-react'
+import { navigate, tournamentPath } from '@/lib/navigate'
+import { showExtraBoardOption } from '@/lib/tournament/boards'
 import { Badge } from '@ui/badge'
 import { Button } from '@ui/button'
 import { Card, CardContent, CardHeader } from '@ui/card'
 import { Switch } from '@ui/switch'
-import { TournamentPanel } from '../tournament/TournamentPanel'
 import { AdminPanel } from './AdminPanel'
 import { EventChat } from './EventChat'
 import { ParticipantsSummary } from './ParticipantsSummary'
@@ -18,16 +19,17 @@ import {
   isChatOpen,
   isPublicThresholdMet,
   isRegistrationClosed,
+  isTournamentWithdrawalClosed,
 } from './timeWindow'
 import type {
   ChatMessage,
   EventItem,
-  MatchScore,
   Participant,
   PlayerRating,
-  TournamentBundle,
   WeatherSummary,
 } from './types'
+
+const CART_EXTRA_LABELS: Record<string, string> = { thee: 'Thee', warme_choco: 'Warme choco' }
 
 interface EventCardProps {
   event: EventItem
@@ -37,8 +39,6 @@ interface EventCardProps {
   isAdmin: boolean
   isNextUpcoming: boolean
   weather: WeatherSummary | null | undefined
-  tournament: TournamentBundle | undefined
-  playerNames: Record<string, string>
   weatherOpen: boolean
   weatherVisible: boolean
   onToggleWeatherOpen: () => void
@@ -58,17 +58,18 @@ interface EventCardProps {
   chatCooldownUntil: number
   onSelectChatMessage: (message: string) => void
   onSendChatMessage: () => void
-  onReportMatchScore: (matchId: string, score: MatchScore) => Promise<void>
-  onStartOrAdvanceTournament: () => Promise<void>
   copied: boolean
   onShare: () => void
   canDeleteEvent?: boolean
   isDeletingEvent?: boolean
   onDeleteEvent?: () => void
+  onEditEvent?: () => void
   onToggleRegistration: () => void
   onUpdateCoffeeCart: (bringsCoffeeCart: boolean) => void
   onUpdatePieces: (hasPieces: boolean) => void
   onUpdateClock: (hasClock: boolean) => void
+  onUpdateBoard: (bringsBoard: boolean) => void
+  onUpdateCartExtras: (extras: string[]) => void
   adminOpen: boolean
   onToggleAdminOpen: () => void
   adminBusyUserId: string | null
@@ -89,8 +90,6 @@ export function EventCard({
   isAdmin,
   isNextUpcoming,
   weather,
-  tournament,
-  playerNames,
   weatherOpen,
   weatherVisible,
   onToggleWeatherOpen,
@@ -110,17 +109,18 @@ export function EventCard({
   chatCooldownUntil,
   onSelectChatMessage,
   onSendChatMessage,
-  onReportMatchScore,
-  onStartOrAdvanceTournament,
   copied,
   onShare,
   canDeleteEvent,
   isDeletingEvent = false,
   onDeleteEvent,
+  onEditEvent,
   onToggleRegistration,
   onUpdateCoffeeCart,
   onUpdatePieces,
   onUpdateClock,
+  onUpdateBoard,
+  onUpdateCartExtras,
   adminOpen,
   onToggleAdminOpen,
   adminBusyUserId,
@@ -142,6 +142,7 @@ export function EventCard({
   const isPastEvent = eventEnd.getTime() < now.getTime()
   const isPlayingNow = now.getTime() >= eventStart.getTime() && now.getTime() <= eventEnd.getTime()
   const registrationClosed = isRegistrationClosed(event, now)
+  const withdrawalClosed = isTournamentWithdrawalClosed(event)
 
   const currentParticipant = event.participants.find((p) => p.id === userId)
   const isEventParticipant = Boolean(currentParticipant)
@@ -166,9 +167,13 @@ export function EventCard({
   const showAdminOnlyOutline = isAdmin && hiddenForRegularPlayer
   const canDelete = canDeleteEvent ?? (isAdmin || (Boolean(userId) && event.createdBy === userId))
 
+  const isTournament = event.tag === 'Toernooi'
+  const cartOfferings = event.cartOfferings ?? []
+
   const coffeeSwitchId = `coffee-${event.id}`
   const piecesSwitchId = `pieces-${event.id}`
   const clockSwitchId = `clock-${event.id}`
+  const boardSwitchId = `board-${event.id}`
 
   useEffect(() => {
     if (!menuOpen) return
@@ -217,17 +222,16 @@ export function EventCard({
     >
       <CardHeader
         className={`relative pb-3 ${
-          chatAvailable && canDelete && onDeleteEvent
-            ? 'pr-36 sm:pr-44'
-            : chatAvailable || (canDelete && onDeleteEvent)
-              ? 'pr-24 sm:pr-28'
+          chatAvailable && (onEditEvent || (canDelete && onDeleteEvent))
+            ? 'sm:pr-44'
+            : chatAvailable || onEditEvent || (canDelete && onDeleteEvent)
+              ? 'sm:pr-28'
               : ''
         }`}
       >
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <WeatherPopover
             eventId={event.id}
-            eventStart={eventStart}
             startLabel={startLabel}
             endLabel={endLabel}
             weather={weather}
@@ -246,7 +250,7 @@ export function EventCard({
           </div>
         </div>
 
-        <div className="absolute right-6 top-3 flex items-center gap-2">
+        <div className="relative order-2 flex w-full items-center gap-2 sm:absolute sm:right-6 sm:top-3 sm:order-none sm:w-auto">
           {chatAvailable && (
             <Button
               type="button"
@@ -260,7 +264,7 @@ export function EventCard({
             </Button>
           )}
 
-          {canDelete && onDeleteEvent && (
+          {(onEditEvent || (canDelete && onDeleteEvent)) && (
             <div ref={menuRef} className="relative">
               <Button
                 type="button"
@@ -282,6 +286,14 @@ export function EventCard({
                   role="menu"
                   className="absolute right-0 z-30 mt-1.5 w-44 rounded-lg border border-zinc-800 bg-zinc-950 p-1 shadow-xl"
                 >
+                  {onEditEvent && (
+                    <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onEditEvent() }}
+                      className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium text-zinc-200 hover:bg-zinc-800">
+                      <Pencil className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      Wijzigen
+                    </button>
+                  )}
+                  {canDelete && onDeleteEvent && (
                   <button
                     type="button"
                     role="menuitem"
@@ -295,6 +307,7 @@ export function EventCard({
                     <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{isDeletingEvent ? 'Verwijderen...' : 'Verwijderen'}</span>
                   </button>
+                  )}
                 </div>
               )}
             </div>
@@ -313,6 +326,8 @@ export function EventCard({
           {hasCoffeeCart && (
             <Badge variant="outline" className="border-amber-600/50 bg-amber-950/60 text-amber-300">
               ☕ Koffiekar aanwezig
+              {cartOfferings.length > 0 &&
+                ` · ook ${cartOfferings.map((key) => CART_EXTRA_LABELS[key]?.toLowerCase() ?? key).join(' en ')}`}
             </Badge>
           )}
           {event.visibility === 'private' && (
@@ -341,7 +356,7 @@ export function EventCard({
           onClose={handleCloseDetails}
         />
 
-        {(isEventParticipant || !registrationClosed || isAdmin || canDelete) && (
+        {(isEventParticipant || !registrationClosed || isAdmin || canDelete || isTournament) && (
           <div className="mt-4 flex flex-col items-start gap-3">
             {isEventParticipant && currentParticipant && (
               <div className="flex flex-col items-start gap-2.5" role="group" aria-label="Materialen en voorzieningen">
@@ -363,6 +378,36 @@ export function EventCard({
                   </div>
                 )}
 
+                {currentParticipant.bringsCoffeeCart && (
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-400" role="group" aria-label="Extra aanbod naast koffie">
+                    <span>Ook mee:</span>
+                    {Object.entries(CART_EXTRA_LABELS).map(([key, label]) => {
+                      const selected = currentParticipant.cartExtras.includes(key)
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() =>
+                            onUpdateCartExtras(
+                              selected
+                                ? currentParticipant.cartExtras.filter((extra) => extra !== key)
+                                : [...currentParticipant.cartExtras, key]
+                            )
+                          }
+                          className={`rounded-full border px-3 py-1 text-xs ${
+                            selected
+                              ? 'border-amber-500 bg-amber-950 text-amber-200'
+                              : 'border-zinc-700 text-zinc-300 hover:bg-zinc-800'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+
                 {!isBarista && (
                   <>
                     <div className="flex items-center gap-2.5 text-sm text-zinc-300">
@@ -380,6 +425,23 @@ export function EventCard({
                         Ik neem schaakstukken mee
                       </label>
                     </div>
+                    {isTournament && showExtraBoardOption(event.participants.filter((p) => p.role === 'player').length) && (
+                      <div className="flex items-center gap-2.5 text-sm text-zinc-300">
+                        <Switch
+                          id={boardSwitchId}
+                          checked={currentParticipant.bringsBoard}
+                          onCheckedChange={onUpdateBoard}
+                          aria-labelledby={`${boardSwitchId}-label`}
+                        />
+                        <label
+                          id={`${boardSwitchId}-label`}
+                          htmlFor={boardSwitchId}
+                          className="cursor-pointer select-none"
+                        >
+                          Ik neem een schaakbord mee
+                        </label>
+                      </div>
+                    )}
                     <div className="flex items-center gap-2.5 text-sm text-zinc-300">
                       <Switch
                         id={clockSwitchId}
@@ -401,7 +463,17 @@ export function EventCard({
             )}
 
             <div className="flex flex-wrap gap-2">
-              {(isEventParticipant || !registrationClosed) && (
+              {isTournament && (
+                <Button
+                  type="button"
+                  onClick={() => navigate(tournamentPath(event.id))}
+                  className="gap-2 bg-violet-600 text-white hover:bg-violet-700"
+                >
+                  <Trophy className="h-4 w-4" aria-hidden="true" />
+                  Naar toernooi
+                </Button>
+              )}
+              {((isEventParticipant && !withdrawalClosed) || (!isEventParticipant && !registrationClosed)) && (
                 <Button
                   type="button"
                   onClick={onToggleRegistration}
@@ -422,19 +494,6 @@ export function EventCard({
           </div>
         )}
 
-        {event.tag === 'Toernooi' && (
-          <TournamentPanel
-            tournament={tournament}
-            userId={userId}
-            isAdmin={isAdmin}
-            eventCreatedBy={event.createdBy}
-            eventStartsAt={event.startsAt instanceof Date ? event.startsAt.toISOString() : event.startsAt}
-            playerNames={playerNames}
-            onReportScore={onReportMatchScore}
-            onStartOrAdvance={onStartOrAdvanceTournament}
-          />
-        )}
-
         {chatAvailable && (
           <EventChat
             eventId={event.id}
@@ -447,6 +506,7 @@ export function EventCard({
             chatNames={chatNames}
             chatRatings={chatRatings}
             selectedMessage={chatSelectedMessage}
+            allowWithdrawal={!withdrawalClosed}
             isSending={chatSending}
             cooldownSeconds={cooldownSeconds}
             onSelectMessage={onSelectChatMessage}

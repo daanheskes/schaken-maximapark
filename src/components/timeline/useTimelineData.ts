@@ -5,10 +5,12 @@ import {
   CHAT_COOLDOWN_MS,
   DEFAULT_DURATION_MINUTES,
   EVENTS_LOOKBACK_MS,
-  MAX_TOURNAMENT_TABLES,
 } from './time'
 import {
   isRegistrationClosed,
+  isTournamentWithdrawalClosed,
+  formatDateForApi,
+  formatTimeHM,
   normalizeRating,
   normalizeTag,
   normalizeVisibility,
@@ -17,13 +19,8 @@ import type {
   ChatMessage,
   CreateEventInput,
   EventItem,
-  MatchScore,
   Participant,
   PlayerRating,
-  TournamentBundle,
-  TournamentMatch,
-  TournamentStanding,
-  WeatherSummary,
 } from './types'
 
 interface UseTimelineDataParams {
@@ -77,15 +74,13 @@ export function useTimelineData({
   onOpenAccount,
 }: UseTimelineDataParams) {
   const [events, setEvents] = useState<EventItem[]>([])
-  const [weatherByEvent, setWeatherByEvent] = useState<Record<string, WeatherSummary | null>>({})
-  const [tournamentsByEvent, setTournamentsByEvent] = useState<Record<string, TournamentBundle>>({})
-  const [playerNames, setPlayerNames] = useState<Record<string, string>>({})
   const [loadError, setLoadError] = useState<string | null>(null)
   const [eventsInitialized, setEventsInitialized] = useState(false)
   const [adminBusyUserId, setAdminBusyUserId] = useState<string | null>(null)
   const [eventManualCounts, setEventManualCounts] = useState<Record<string, string>>({})
   const [eventManualCountBusy, setEventManualCountBusy] = useState<string | null>(null)
   const [creatingEvent, setCreatingEvent] = useState(false)
+  const [editingEventId, setEditingEventId] = useState<string | null>(null)
   const [deletingEventId, setDeletingEventId] = useState<string | null>(null)
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([])
   const [chatNames, setChatNames] = useState<Record<string, string>>({})
@@ -146,14 +141,35 @@ export function useTimelineData({
     if (loadedEvents.length === 0) {
       setEvents([])
       setChatMessages([])
-      setTournamentsByEvent({})
       setEventsInitialized(true)
       setLoadError(null)
       return
     }
 
     const eventIds = loadedEvents.map((event) => event.id)
-    const nameMap = new Map<string, string>()
+
+    // Errors are ignored so the timeline keeps working before the tournament migration is applied.
+    const [ownExtrasResult, offeringsResult, tournamentStatusResult] = await Promise.all([
+      userId
+        ? supabase
+            .from('registrations')
+            .select('event_id,brings_board,cart_extras')
+            .eq('user_id', userId)
+            .in('event_id', eventIds)
+        : Promise.resolve({ data: [] }),
+      supabase.rpc('get_cart_offerings', { p_event_ids: eventIds }),
+      supabase.rpc('get_tournament_registration_statuses', { p_event_ids: eventIds }),
+    ])
+    const ownExtras = new Map(
+      ((ownExtrasResult.data ?? []) as Array<{ event_id: string; brings_board: boolean; cart_extras: string[] }>).map(
+        (row) => [row.event_id, row]
+      )
+    )
+    const offerings = (offeringsResult.data ?? []) as Array<{ event_id: string; extras: string[] }>
+    const tournamentStatuses = new Map(
+      ((tournamentStatusResult.data ?? []) as Array<{ event_id: string; status: NonNullable<EventItem['tournamentStatus']> }>)
+        .map((row) => [row.event_id, row.status])
+    )
 
     const emailByUser = new Map<string, string>()
     if (isAdmin) {
@@ -168,16 +184,15 @@ export function useTimelineData({
       }
     }
 
-    participantRows.forEach((r) => {
-      nameMap.set(r.user_id, getSafeDisplayName(r.nickname))
-    })
-
     loadedEvents.forEach((event) => {
+      event.tournamentStatus = tournamentStatuses.get(event.id) ?? null
+      event.cartOfferings = [...new Set(offerings.filter((o) => o.event_id === event.id).flatMap((o) => o.extras))]
       event.participants = participantRows
         .filter((r) => r.event_id === event.id)
         .map((r) => {
           const isBaristaEligible = Boolean(r.is_barista)
           const bringsCoffeeCart = isBaristaEligible && Boolean(r.brings_coffee_cart)
+          const extras = r.user_id === userId ? ownExtras.get(event.id) : undefined
           return {
             id: r.user_id,
             name: getSafeDisplayName(r.nickname),
@@ -189,6 +204,8 @@ export function useTimelineData({
             rating: r.rating ?? undefined,
             hasPieces: Boolean(r.has_pieces),
             hasClock: Boolean(r.has_clock),
+            bringsBoard: Boolean(extras?.brings_board),
+            cartExtras: extras?.cart_extras ?? [],
             attended: Boolean(r.attended),
           }
         })
@@ -210,46 +227,6 @@ export function useTimelineData({
       const { data: chatProfiles } = await supabase.from('profiles').select('id,nickname,rating').in('id', chatUserIds)
       setChatNames(Object.fromEntries((chatProfiles ?? []).map((item) => [item.id, getSafeDisplayName(item.nickname)])))
       setChatRatings(Object.fromEntries((chatProfiles ?? []).map((item) => [item.id, normalizeRating(item.rating)])))
-      chatProfiles?.forEach((p) => nameMap.set(p.id, getSafeDisplayName(p.nickname)))
-    }
-
-    const { data: tournamentRows } = await supabase
-      .from('tournaments')
-      .select('id,event_id,phase,current_round,swiss_rounds')
-      .in('event_id', eventIds)
-
-    const bundleMap: Record<string, TournamentBundle> = {}
-    if (tournamentRows && tournamentRows.length > 0) {
-      const tournamentIds = tournamentRows.map((t) => t.id)
-      const [{ data: matchRows }, { data: standingRows }] = await Promise.all([
-        supabase.from('tournament_matches').select('*').in('tournament_id', tournamentIds),
-        supabase.from('tournament_standings').select('*').in('tournament_id', tournamentIds),
-      ])
-
-      const extraUserIds = new Set<string>()
-      ;(matchRows ?? []).forEach((m: TournamentMatch) => {
-        if (m.white_user_id) extraUserIds.add(m.white_user_id)
-        if (m.black_user_id) extraUserIds.add(m.black_user_id)
-      })
-      ;(standingRows ?? []).forEach((s: TournamentStanding) => extraUserIds.add(s.user_id))
-
-      const missingIds = [...extraUserIds].filter((id) => !nameMap.has(id))
-      if (missingIds.length > 0) {
-        const { data: extraProfiles } = await supabase.from('profiles').select('id,nickname').in('id', missingIds)
-        extraProfiles?.forEach((p) => nameMap.set(p.id, getSafeDisplayName(p.nickname)))
-      }
-
-      for (const t of tournamentRows) {
-        bundleMap[t.event_id] = {
-          id: t.id,
-          event_id: t.event_id,
-          phase: t.phase,
-          current_round: t.current_round,
-          swiss_rounds: t.swiss_rounds,
-          matches: ((matchRows ?? []) as TournamentMatch[]).filter((m) => m.tournament_id === t.id),
-          standings: ((standingRows ?? []) as TournamentStanding[]).filter((s) => s.tournament_id === t.id),
-        }
-      }
     }
 
     if (requestId !== initializeRequestRef.current) return
@@ -281,17 +258,15 @@ export function useTimelineData({
       })
     })
 
-    setPlayerNames(Object.fromEntries(nameMap))
-    setTournamentsByEvent(bundleMap)
     setEvents(loadedEvents)
     setEventsInitialized(true)
-    setLoadError(null)
+    setLoadError(tournamentStatusResult.error ? 'Toernooistatussen konden niet worden geladen.' : null)
     setEventManualCounts(
       Object.fromEntries(
         loadedEvents.map((event) => [event.id, event.manualPlayerCount == null ? '' : String(event.manualPlayerCount)])
       )
     )
-  }, [isAdmin, selectedEventId])
+  }, [isAdmin, selectedEventId, userId])
 
   useEffect(() => {
     void initializeEvents()
@@ -306,10 +281,9 @@ export function useTimelineData({
       .on('postgres_changes', { event: '*', schema: 'public', table: 'events' }, () => void initializeEvents())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => void initializeEvents())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'registrations' }, () => void initializeEvents())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tournaments' }, () => void initializeEvents())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'event_chat_messages' }, () => void initializeEvents())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'event_settings' }, () => void initializeEvents())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tournaments' }, () => void initializeEvents())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tournament_matches' }, () => void initializeEvents())
       .subscribe()
 
     return () => {
@@ -360,6 +334,41 @@ export function useTimelineData({
         { onConflict: 'event_id,user_id' }
       )
 
+    await initializeEvents()
+    return true
+  }
+
+  const editEvent = async (event: EventItem, input: CreateEventInput): Promise<boolean> => {
+    if (!supabase || !isAuthenticated || !userId) return false
+    if (!isAdmin && event.createdBy !== userId) {
+      setLoadError('Alleen de eigenaar of een beheerder kan dit speelmoment wijzigen.')
+      return false
+    }
+    const startsAt = input.date === formatDateForApi(event.startsAt) && input.startTime === formatTimeHM(event.startsAt)
+      ? event.startsAt
+      : new Date(`${input.date}T${input.startTime}:00`)
+    if (Number.isNaN(startsAt.getTime()) || formatDateForApi(startsAt) !== input.date || formatTimeHM(startsAt) !== input.startTime) {
+      setLoadError('Ongeldige datum of starttijd.')
+      return false
+    }
+    setEditingEventId(event.id)
+    setLoadError(null)
+    const { data, error } = await supabase.from('events')
+      .update({
+        title: input.title.trim(),
+        starts_at: startsAt.toISOString(),
+        duration_minutes: Math.max(30, Math.round(input.durationHours * 60)),
+        tag: input.tag,
+        visibility: input.visibility,
+        published_by_admin: input.visibility === 'public' &&
+          (event.visibility === 'public' ? event.publishedByAdmin : isAdmin),
+      })
+      .eq('id', event.id).select('id').maybeSingle()
+    setEditingEventId(null)
+    if (error || !data) {
+      setLoadError(`Wijzigen mislukt: ${error?.message ?? 'speelmoment niet gevonden of geen toegang.'}`)
+      return false
+    }
     await initializeEvents()
     return true
   }
@@ -435,16 +444,24 @@ export function useTimelineData({
     if (!supabase) return
 
     const event = events.find((item) => item.id === eventId)
-    if (event && isRegistrationClosed(event, new Date()) && !event.participants.some((p) => p.id === userId)) {
-      setLoadError('Inschrijven is niet meer mogelijk vanaf het starttijdstip van het speelmoment.')
+    if (!event) {
+      setLoadError('Speelmoment niet gevonden.')
+      return
+    }
+    const isRegistered = event.participants.some((p) => p.id === userId)
+    if (!isRegistered && isRegistrationClosed(event, new Date())) {
+      setLoadError('Inschrijven is niet meer mogelijk voor dit speelmoment.')
       return
     }
 
-    const isRegistered = event?.participants.some((p) => p.id === userId)
+    if (isRegistered && isTournamentWithdrawalClosed(event)) {
+      setLoadError('Uitschrijven is niet meer mogelijk nadat het toernooi is gestart.')
+      return
+    }
     if (isRegistered) {
       const { error } = await supabase.from('registrations').delete().eq('event_id', eventId).eq('user_id', userId)
       if (error) {
-        setLoadError('Uitschrijven is mislukt.')
+        setLoadError(`Uitschrijven is mislukt: ${error.message}`)
         return
       }
       await initializeEvents()
@@ -458,7 +475,7 @@ export function useTimelineData({
         { onConflict: 'event_id,user_id' }
       )
     if (error) {
-      setLoadError('Inschrijven is mislukt.')
+      setLoadError(`Inschrijven is mislukt: ${error.message}`)
       return
     }
     await initializeEvents()
@@ -563,6 +580,31 @@ export function useTimelineData({
     await initializeEvents()
   }
 
+  const updateOwnExtras = async (
+    eventId: string,
+    local: Partial<Participant>,
+    columns: Record<string, unknown>,
+    errorMessage: string
+  ): Promise<void> => {
+    if (!isAuthenticated || !userId || !supabase) return
+    setEvents((current) =>
+      current.map((event) =>
+        event.id === eventId
+          ? { ...event, participants: event.participants.map((p) => (p.id === userId ? { ...p, ...local } : p)) }
+          : event
+      )
+    )
+    const { error } = await supabase.from('registrations').update(columns).eq('event_id', eventId).eq('user_id', userId)
+    await initializeEvents()
+    if (error) setLoadError(errorMessage)
+  }
+
+  const updateBoardForRegistration = (eventId: string, bringsBoard: boolean): Promise<void> =>
+    updateOwnExtras(eventId, { bringsBoard }, { brings_board: bringsBoard }, 'Het aangeven van een schaakbord is mislukt.')
+
+  const updateCartExtrasForRegistration = (eventId: string, cartExtras: string[]): Promise<void> =>
+    updateOwnExtras(eventId, { cartExtras }, { cart_extras: cartExtras }, 'Het aanpassen van het koffiekar-aanbod is mislukt.')
+
   const setAttended = async (eventId: string, targetUserId: string, attended: boolean): Promise<void> => {
     if (!supabase) return
     setAdminBusyUserId(targetUserId)
@@ -633,170 +675,13 @@ export function useTimelineData({
     await initializeEvents()
   }
 
-  const reportMatchScore = async (matchId: string, score: MatchScore): Promise<void> => {
-    if (!supabase || !isAuthenticated) return
-    const { error } = await supabase.rpc('report_tournament_match_result', {
-      p_match_id: matchId,
-      p_score: score,
-    })
-    if (error) {
-      setLoadError(`Score doorgeven mislukt: ${error.message}`)
-      return
-    }
-    await initializeEvents()
-  }
-
-  const createOrAdvanceTournament = async (eventId: string): Promise<void> => {
-    if (!supabase || !isAdmin) return
-    const client = supabase
-    const event = events.find((e) => e.id === eventId)
-    if (!event) return
-
-    const players = event.participants.filter((p) => p.role === 'player')
-    if (players.length < 2) {
-      setLoadError('Er zijn minimaal 2 actieve spelers nodig om een toernooi te starten.')
-      return
-    }
-
-    const existing = tournamentsByEvent[eventId]
-    if (!existing) {
-      const { data: tournament, error } = await client
-        .from('tournaments')
-        .insert({ event_id: eventId, phase: 'swiss', current_round: 1, swiss_rounds: 3 })
-        .select('id')
-        .single()
-      if (error || !tournament) {
-        setLoadError(`Toernooi starten mislukt: ${error?.message ?? ''}`)
-        return
-      }
-
-      await client.from('tournament_standings').insert(
-        players.map((p) => ({
-          tournament_id: tournament.id,
-          user_id: p.id,
-          swiss_points: 0,
-          buchholz: 0,
-          wins: 0,
-          draws: 0,
-          losses: 0,
-        }))
-      )
-
-      const shuffled = [...players].sort(() => Math.random() - 0.5)
-      const matchesPayload: Array<Record<string, unknown>> = []
-      let table = 1
-      for (let i = 0; i < shuffled.length; i += 2) {
-        const white = shuffled[i]
-        const black = shuffled[i + 1] ?? null
-        matchesPayload.push({
-          tournament_id: tournament.id,
-          round: 1,
-          bracket: 'swiss',
-          table_number: black ? (table <= MAX_TOURNAMENT_TABLES ? table++ : null) : null,
-          white_user_id: white.id,
-          black_user_id: black?.id ?? null,
-          result: black ? null : 'bye',
-          status: black ? 'pending' : 'confirmed',
-        })
-      }
-      await client.from('tournament_matches').insert(matchesPayload)
-      await initializeEvents()
-      return
-    }
-
-    const sortedStandings = [...existing.standings].sort(
-      (a, b) => b.swiss_points - a.swiss_points || b.buchholz - a.buchholz
-    )
-    const nextRound = existing.current_round + 1
-
-    if (existing.phase === 'swiss' && existing.current_round < existing.swiss_rounds) {
-      const matchesPayload: Array<Record<string, unknown>> = []
-      let table = 1
-      for (let i = 0; i < sortedStandings.length; i += 2) {
-        const white = sortedStandings[i]
-        const black = sortedStandings[i + 1] ?? null
-        matchesPayload.push({
-          tournament_id: existing.id,
-          round: nextRound,
-          bracket: 'swiss',
-          table_number: black ? (table <= MAX_TOURNAMENT_TABLES ? table++ : null) : null,
-          white_user_id: white.user_id,
-          black_user_id: black?.user_id ?? null,
-          result: black ? null : 'bye',
-          status: black ? 'pending' : 'confirmed',
-        })
-      }
-      await client.from('tournament_matches').insert(matchesPayload)
-      await client.from('tournaments').update({ current_round: nextRound }).eq('id', existing.id)
-    } else if (existing.phase === 'swiss') {
-      const half = Math.ceil(sortedStandings.length / 2)
-      const winners = sortedStandings.slice(0, half)
-      const losers = sortedStandings.slice(half)
-      const matchesPayload: Array<Record<string, unknown>> = []
-      let table = 1
-
-      for (let i = 0; i < winners.length; i += 2) {
-        const a = winners[i]
-        const b = winners[i + 1] ?? null
-        matchesPayload.push({
-          tournament_id: existing.id,
-          round: nextRound,
-          bracket: 'winners',
-          table_number: b ? (table <= MAX_TOURNAMENT_TABLES ? table++ : null) : null,
-          white_user_id: a.user_id,
-          black_user_id: b?.user_id ?? null,
-          result: b ? null : 'bye',
-          status: b ? 'pending' : 'confirmed',
-        })
-      }
-      for (let i = 0; i < losers.length; i += 2) {
-        const a = losers[i]
-        const b = losers[i + 1] ?? null
-        matchesPayload.push({
-          tournament_id: existing.id,
-          round: nextRound,
-          bracket: 'losers',
-          table_number: b ? (table <= MAX_TOURNAMENT_TABLES ? table++ : null) : null,
-          white_user_id: a.user_id,
-          black_user_id: b?.user_id ?? null,
-          result: b ? null : 'bye',
-          status: b ? 'pending' : 'confirmed',
-        })
-      }
-      await client.from('tournament_matches').insert(matchesPayload)
-      await client.from('tournaments').update({ phase: 'bracket', current_round: nextRound }).eq('id', existing.id)
-    } else {
-      const ranked = [...existing.standings].sort(
-        (a, b) =>
-          (b.eliminated_round ?? 999) - (a.eliminated_round ?? 999) ||
-          b.swiss_points - a.swiss_points ||
-          b.buchholz - a.buchholz
-      )
-      await Promise.all(
-        ranked.map((entry, idx) =>
-          client
-            .from('tournament_standings')
-            .update({ final_rank: idx + 1 })
-            .eq('tournament_id', existing.id)
-            .eq('user_id', entry.user_id)
-        )
-      )
-      await client.from('tournaments').update({ phase: 'finished' }).eq('id', existing.id)
-    }
-
-    await initializeEvents()
-  }
-
   return {
     events,
     eventsInitialized,
     loadError,
     setLoadError,
-    weatherByEvent,
-    setWeatherByEvent,
-    tournamentsByEvent,
-    playerNames,
     creatingEvent,
+    editingEventId,
     deletingEventId,
     adminBusyUserId,
     eventManualCounts,
@@ -810,6 +695,7 @@ export function useTimelineData({
     chatSendingEventId,
     chatCooldownUntil,
     createEvent,
+    editEvent,
     deleteEvent,
     restoreEvent,
     toggleRegistration,
@@ -821,7 +707,7 @@ export function useTimelineData({
     kickParticipant,
     banParticipant,
     sendChatMessage,
-    reportMatchScore,
-    createOrAdvanceTournament,
+    updateBoardForRegistration,
+    updateCartExtrasForRegistration,
   }
 }

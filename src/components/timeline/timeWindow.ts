@@ -30,7 +30,13 @@ export const formatDateForApi = (date: Date): string =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 
 export const isRegistrationClosed = (event: EventItem, now: Date): boolean =>
-  now.getTime() >= getEventStart(event).getTime()
+  event.tag === 'Toernooi'
+    ? event.tournamentStatus === 'finished' ||
+      (event.tournamentStatus !== 'started' && now.getTime() >= getEventEnd(event).getTime())
+    : now.getTime() >= getEventStart(event).getTime()
+
+export const isTournamentWithdrawalClosed = (event: EventItem): boolean =>
+  event.tag === 'Toernooi' && (event.tournamentStatus === 'started' || event.tournamentStatus === 'finished')
 
 export const isChatOpen = (event: EventItem, now: Date): boolean => {
   const start = getEventStart(event).getTime()
@@ -42,17 +48,21 @@ export const isPublicThresholdMet = (event: EventItem, now: Date): boolean => {
   if (event.publishedByAdmin) return true
   const playerCount = event.participants.filter((p) => p.role === 'player').length
   const leadTimeMs = getEventStart(event).getTime() - now.getTime()
-  return playerCount >= PUBLIC_EVENT_MIN_PLAYERS && leadTimeMs >= PUBLIC_EVENT_MIN_LEAD_MS
+  return playerCount >= PUBLIC_EVENT_MIN_PLAYERS &&
+    (leadTimeMs >= PUBLIC_EVENT_MIN_LEAD_MS || (event.tag === 'Toernooi' && event.tournamentStatus === 'started'))
 }
 
 export const canUserSeeEvent = (
   event: EventItem,
   now: Date,
   userId: string | null,
-  isAdmin: boolean
+  isAdmin: boolean,
+  isDirectLink = false
 ): boolean => {
   if (isAdmin) return true
   if (userId && event.createdBy === userId) return true
+  if (userId && event.participants.some((participant) => participant.id === userId)) return true
+  if (isDirectLink) return true
   if (event.visibility === 'private') return false
   return isPublicThresholdMet(event, now)
 }

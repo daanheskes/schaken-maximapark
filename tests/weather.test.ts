@@ -1,0 +1,38 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { summarizeWeather, toBeaufort } from '../src/components/timeline/weather.ts'
+
+const first = Date.parse('2027-01-03T12:00:00+01:00')
+const series = (...values: number[]) => values
+const hourly = {
+  time: [0, 1, 2, 3].map((hour) => first / 1000 + hour * 3600),
+  temperature_2m: series(4, 6, 8, 20),
+  apparent_temperature: series(0, 2, 4, 20),
+  precipitation_probability: series(99, 10, 30, 99),
+  precipitation: series(9, 0, 0.6, 9),
+  weather_code: series(3, 3, 61, 0),
+  wind_speed_10m: series(10, 12, 14, 90),
+  wind_gusts_10m: series(90, 20, 55, 90),
+}
+const now = new Date(first - 1000)
+
+test('summarizes exactly the hours of the event', () => {
+  const weather = summarizeWeather(hourly, new Date(first), 120, now)
+  assert.equal(weather?.temperature, 5)
+  assert.equal(weather?.apparentTemperature, 1)
+  assert.deepEqual(weather?.hourlyPrecipitation, [0, 0.6])
+  assert.equal(weather?.windSpeed, 14)
+  assert.equal(weather?.windGusts, 55)
+  assert.equal(weather?.tooWindy, true)
+})
+
+test('only warns about wind that is too strong', () => {
+  assert.equal(summarizeWeather(hourly, new Date(first), 60, now)?.tooWindy, false)
+  assert.equal(toBeaufort(38), 5)
+  assert.equal(toBeaufort(39), 6)
+})
+
+test('returns nothing when the forecast does not cover the whole event', () => {
+  assert.equal(summarizeWeather(hourly, new Date(first + 2 * 3600_000), 120, now), null)
+  assert.equal(summarizeWeather(hourly, new Date(first - 3600_000), 120, now), null)
+})

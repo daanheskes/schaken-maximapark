@@ -2,9 +2,6 @@ export type EventRole = 'player' | 'barista'
 export type PlayerRating = 'Beginner' | 'Gevorderd' | 'Expert'
 export type EventTag = 'Standaard' | 'Toernooi' | 'Simultaan' | 'Workshop' | 'Masterclass'
 export type EventVisibility = 'private' | 'public'
-export type MatchScore = '1-0' | '0.5-0.5' | '0-1'
-export type TournamentBracket = 'swiss' | 'winners' | 'losers' | 'grand_final'
-export type MatchStatus = 'pending' | 'disputed' | 'confirmed'
 
 export interface RatingOption {
   id: string
@@ -23,6 +20,9 @@ export interface Participant {
   org?: string
   hasPieces: boolean
   hasClock: boolean
+  bringsBoard: boolean
+  /** Extra drinks the coffee cart offers besides coffee. */
+  cartExtras: string[]
   attended?: boolean
 }
 
@@ -32,6 +32,7 @@ export interface EventItem {
   startsAt: Date
   durationMinutes: number
   tag: EventTag
+  tournamentStatus?: 'draft' | 'open' | 'started' | 'finished' | null
   visibility: EventVisibility
   createdBy: string | null
   publishedByAdmin: boolean
@@ -39,6 +40,8 @@ export interface EventItem {
   deletedAt?: Date | null
   participants: Participant[]
   manualPlayerCount?: number | null
+  /** Extra offerings of the coffee cart at this event. */
+  cartOfferings?: string[]
 }
 
 export interface ChatMessage {
@@ -50,52 +53,31 @@ export interface ChatMessage {
   created_at: string
 }
 
+/** Hourly Open-Meteo series; `time` is in unix seconds. */
+export interface ForecastHourly {
+  time: number[]
+  temperature_2m: Array<number | null>
+  apparent_temperature: Array<number | null>
+  precipitation_probability: Array<number | null>
+  precipitation: Array<number | null>
+  weather_code: Array<number | null>
+  wind_speed_10m: Array<number | null>
+  wind_gusts_10m: Array<number | null>
+}
+
 export interface WeatherSummary {
   temperature?: number
+  apparentTemperature?: number
   precipitationProbability?: number
   precipitation?: number
   weatherCode?: number
-  hourlyTemperatures: number[]
+  windSpeed?: number
+  windGusts?: number
+  tooWindy: boolean
+  hourlyTimes: number[]
   hourlyPrecipitation: number[]
   hourlyPrecipitationProbability: number[]
-  hourlyWeatherCodes: number[]
   isPast: boolean
-}
-
-export interface TournamentMatch {
-  id: string
-  tournament_id: string
-  round: number
-  bracket: TournamentBracket
-  table_number: number | null
-  white_user_id: string | null
-  black_user_id: string | null
-  white_reported: MatchScore | null
-  black_reported: MatchScore | null
-  result: MatchScore | 'bye' | null
-  status: MatchStatus
-}
-
-export interface TournamentStanding {
-  tournament_id: string
-  user_id: string
-  swiss_points: number
-  buchholz: number
-  wins: number
-  draws: number
-  losses: number
-  eliminated_round: number | null
-  final_rank: number | null
-}
-
-export interface TournamentBundle {
-  id: string
-  event_id: string
-  phase: 'swiss' | 'bracket' | 'finished'
-  current_round: number
-  swiss_rounds: number
-  matches: TournamentMatch[]
-  standings: TournamentStanding[]
 }
 
 export interface CreateEventInput {
@@ -114,6 +96,8 @@ export interface TimelineProps {
   isAdmin: boolean
   selectedEventId?: string | null
   selectedEventTime?: string | null
+  /** Shows only the tournament of the selected event, on the full page width. */
+  tournamentView?: boolean
   onRequireAuth: (eventId: string) => void
   onOpenAccount: () => void
 }

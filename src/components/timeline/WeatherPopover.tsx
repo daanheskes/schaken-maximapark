@@ -1,13 +1,12 @@
-import React, { useEffect, useRef } from 'react'
-import { CalendarIcon } from 'lucide-react'
-import { HOUR_IN_MS } from './time'
+import React from 'react'
+import { CalendarIcon, Wind } from 'lucide-react'
 import { formatTimeHM } from './timeWindow'
+import { formatWind } from './weather'
 import { getWeatherDescription, getWeatherIcon } from './weatherFormat'
 import type { WeatherSummary } from './types'
 
 interface WeatherPopoverProps {
   eventId: string
-  eventStart: Date
   startLabel: string
   endLabel: string
   weather: WeatherSummary | null | undefined
@@ -19,22 +18,8 @@ interface WeatherPopoverProps {
   onFocusChange: (focused: boolean) => void
 }
 
-const getAverageWeatherCode = (weatherCodes: number[], fallback?: number): number | undefined => {
-  if (weatherCodes.length === 0) return fallback
-  const counts = new Map<number, number>()
-  weatherCodes.forEach((code) => counts.set(code, (counts.get(code) ?? 0) + 1))
-  const highestCount = Math.max(...counts.values())
-  const mostCommonCodes = [...counts.entries()].filter(([, count]) => count === highestCount).map(([code]) => code)
-  if (mostCommonCodes.length === 1) return mostCommonCodes[0]
-  const roundedAverage = Math.round(weatherCodes.reduce((sum, code) => sum + code, 0) / weatherCodes.length)
-  return mostCommonCodes.reduce((closest, code) =>
-    Math.abs(code - roundedAverage) < Math.abs(closest - roundedAverage) ? code : closest
-  )
-}
-
 export function WeatherPopover({
   eventId,
-  eventStart,
   startLabel,
   endLabel,
   weather,
@@ -44,42 +29,25 @@ export function WeatherPopover({
   onHoverChange,
   onFocusChange,
 }: WeatherPopoverProps): React.JSX.Element {
-  const lastWeatherRef = useRef<WeatherSummary | null>(null)
-
-  useEffect(() => {
-    if (weather) {
-      lastWeatherRef.current = weather
-    }
-  }, [weather])
-
-  const effectiveWeather = weather ?? lastWeatherRef.current
-
-  if (!effectiveWeather) {
+  if (!weather) {
     return <CalendarIcon className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 text-zinc-400" />
   }
 
-  const weatherProbability = effectiveWeather.precipitationProbability
-  const weatherPrecipitation = effectiveWeather.precipitation
-  const rainExpected =
-    effectiveWeather.hourlyPrecipitation.some((amount) => amount > 0.1) ||
-    (effectiveWeather.hourlyPrecipitation.length === 0 &&
-      weatherPrecipitation != null &&
-      weatherPrecipitation > 0.1)
+  const weatherProbability = weather.precipitationProbability
+  const weatherPrecipitation = weather.precipitation
+  const rainExpected = weather.hourlyPrecipitation.some((amount) => amount > 0.1)
   const rainConcern =
     !rainExpected &&
-    !effectiveWeather.isPast &&
+    !weather.isPast &&
     ((weatherProbability != null && weatherProbability >= 50) ||
-      effectiveWeather.hourlyPrecipitationProbability.some((probability) => probability >= 70))
-  const averageWeatherCode = getAverageWeatherCode(
-    effectiveWeather.hourlyWeatherCodes ?? [],
-    effectiveWeather.weatherCode
-  )
-  const weatherDescription = getWeatherDescription(averageWeatherCode)
+      weather.hourlyPrecipitationProbability.some((probability) => probability >= 70))
+  const weatherDescription = getWeatherDescription(weather.weatherCode)
   const weatherAmount = weatherPrecipitation != null ? `${weatherPrecipitation.toFixed(1).replace('.', ',')} mm` : null
-  const WeatherIcon = getWeatherIcon(averageWeatherCode, rainExpected)
-  const chanceLabel =
-    !effectiveWeather.isPast && weatherProbability != null ? ` · ${Math.round(weatherProbability)}% kans` : ''
-  const tempLabel = effectiveWeather.temperature != null ? ` · ${Math.round(effectiveWeather.temperature)} °C` : ''
+  const WeatherIcon = getWeatherIcon(weather.weatherCode, rainExpected)
+  const chanceLabel = !weather.isPast && weatherProbability != null ? ` · ${Math.round(weatherProbability)}% kans` : ''
+  const tempLabel = weather.temperature != null ? ` · ${Math.round(weather.temperature)} °C` : ''
+  const showWindWarning = weather.tooWindy && !weather.isPast
+  const compactBars = weather.hourlyTimes.length > 4
 
   return (
     <div
@@ -102,9 +70,10 @@ export function WeatherPopover({
         } transition-colors hover:bg-zinc-800`}
       >
         <WeatherIcon className="h-5 w-5" />
-        {effectiveWeather.temperature != null && (
-          <span className="text-sm font-medium">{Math.round(effectiveWeather.temperature)}°</span>
+        {weather.temperature != null && (
+          <span className="text-sm font-medium">{Math.round(weather.temperature)}°</span>
         )}
+        {showWindWarning && <Wind className="h-4 w-4 text-amber-400" aria-label="Te veel wind" />}
       </button>
       <div
         className={`absolute left-0 top-full z-[100] mt-2 w-72 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-3 text-sm shadow-2xl ${
@@ -121,23 +90,35 @@ export function WeatherPopover({
           {tempLabel}
           {weatherAmount && (rainExpected || rainConcern) ? ` · ${weatherAmount}` : ''}
         </p>
-        <div className="mt-3 flex h-20 items-end gap-3 rounded-md bg-zinc-900 px-2 pt-2">
-          {[0, 1, 2].map((hourOffset) => {
-            const slotDate = new Date(eventStart.getTime() + hourOffset * HOUR_IN_MS)
-            const hourLabel = formatTimeHM(slotDate)
-            const amount = effectiveWeather.hourlyPrecipitation[hourOffset] ?? 0
-            const probability = effectiveWeather.hourlyPrecipitationProbability[hourOffset] ?? 0
+        {weather.apparentTemperature != null && (
+          <p className="text-zinc-400">Gevoelstemperatuur {Math.round(weather.apparentTemperature)} °C</p>
+        )}
+        {showWindWarning && (
+          <p className="mt-2 rounded-md border border-amber-500/60 bg-amber-950/50 px-2 py-1 text-xs text-amber-200">
+            <span className="font-semibold">Te veel wind om in het park te schaken.</span> {formatWind(weather)}.
+          </p>
+        )}
+        <div className={`mt-3 flex h-20 items-end rounded-md bg-zinc-900 px-2 pt-2 ${compactBars ? 'gap-1' : 'gap-3'}`}>
+          {weather.hourlyTimes.map((time, index) => {
+            const hourLabel = formatTimeHM(new Date(time))
+            const amount = weather.hourlyPrecipitation[index] ?? 0
+            const probability = weather.hourlyPrecipitationProbability[index] ?? 0
             const heightPercent = Math.max(
               4,
               Math.min(100, amount > 0.1 ? Math.sqrt(amount / 5) * 100 : probability * 0.4)
             )
             return (
-              <div key={hourOffset} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
-                <span className="whitespace-nowrap text-[9px] text-zinc-300">
-                  {amount.toFixed(1).replace('.', ',')} mm
-                </span>
+              <div key={time} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1">
+                {!compactBars && (
+                  <span className="whitespace-nowrap text-[9px] text-zinc-300">
+                    {amount.toFixed(1).replace('.', ',')} mm
+                  </span>
+                )}
                 <div className="w-full rounded-sm bg-sky-500/70" style={{ height: `${heightPercent}%` }} />
-                <span className="text-[10px] text-zinc-500">{hourLabel.slice(0, 2)}u</span>
+                <span className="text-[10px] text-zinc-500">
+                  {hourLabel.slice(0, 2)}
+                  {compactBars ? '' : 'u'}
+                </span>
               </div>
             )
           })}

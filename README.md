@@ -26,7 +26,8 @@ Schaken buiten organiseren kan lastig zijn als niet bekend is wie aanwezig gaat 
 - Accountgegevens aanpassen of account verwijderen en daarbij gegevens anonimiseren
 - Overzicht van de komende speelmomenten en de vorige zondag
 - Live updates van aanmeldingen, deelnemersinformatie en chat
-- Aanmelden en afmelden; inschrijving sluit vanaf het starttijdstip
+- Aanmelden en afmelden; bij gewone speelmomenten sluit de inschrijving bij aanvang. Bij een lopend toernooi blijft inschrijven mogelijk, maar uitschrijven niet.
+- De eigenaar of een beheerder kan een speelmoment wijzigen, inclusief duur, tag en vindbaarheid. Na de start van een toernooi blijft de tag vaststaan.
 - Countdown tot het eerstvolgende speelmoment
 - Deelnemers gegroepeerd op niveau, met overzicht bij aanklikken of hover
 - Aangeven of je schaakstukken en/of een schaakklok meebrengt
@@ -35,6 +36,33 @@ Schaken buiten organiseren kan lastig zijn als niet bekend is wie aanwezig gaat 
 - Uitloggen en accountbeheer in het accountmenu
 - Automatische waarschuwing als er waarschijnlijk te weinig schaaksets zijn
 - Responsieve, donkere gebruikersinterface
+- Toernooien bij speelmomenten met het label `Toernooi` (zie hieronder)
+
+## Toernooien
+
+- Elk toernooi heeft een eigen pagina op volle breedte (`/toernooi/<event-id>`). Deelnemers van een lopend toernooi worden daar bij het openen van de app automatisch naartoe gestuurd.
+- Formats: **Halve competitie** (iedereen 1×), **Hele competitie** (iedereen 2×, direct wit en zwart) en **Zwitsers** met een aantal rondes dat automatisch wordt opgeslagen.
+- Bij Zwitsers volgt automatisch een indeling op basis van de punten zodra alle uitslagen van de ronde bevestigd zijn. De indeling geeft per speler voorrang aan tegenstanders die hij nog niet trof; dit is geen officiële FIDE-indeling. Een vrije ronde levert 1 punt op en late instromers beginnen op 0 punten. Een eerdere ronde kan na de volgende indeling niet meer worden gewijzigd.
+- Per toernooi kiest de organisator een standaardtijd (Bullet, Blitz of Rapid) of een eigen tijd van 1–15 minuten per speler met 0–15 seconden increment per zet. Nieuwe toernooien beginnen op 10 min. De geschatte duur gaat uit van 40 zetten per speler, bordwissels en bij vier of meer rondes een pauze.
+- Het toernooi wordt geopend zodra de maker van het speelmoment of een beheerder de toernooipagina bezoekt.
+- Check-in met een code; organisatoren kunnen spelers ook handmatig op aanwezig zetten, gasten zonder account toevoegen (ook tijdens het toernooi) en ingeschreven spelers als mede-organisator aanwijzen.
+- Wie zich tijdens het toernooi inschrijft, kan door de organisator aan een volgende ronde worden toegevoegd. Bij Zwitsers kan dit niet meer als de laatste ronde al is begonnen.
+- Plattegrond van de borden, die bij elke nieuwe ronde automatisch openklapt.
+- 7 parkborden (`parks.base_boards`) plus meegebrachte borden (aan te geven op de evenementkaart); bij te weinig borden ontstaan extra shifts.
+- Beide spelers vullen op hun persoonlijke wedstrijdkaart hun eigen resultaat in; bij een verschil kiest een organisator de uitslag. Ook een organiserende speler bevestigt zijn eigen partij als speler. Gasten kunnen door een organisator worden geholpen.
+- De stand toont standaard de live stand en na de laatste gespeelde ronde de eindstand. Afgeronde rondes zijn terug te kijken met positieverschillen ten opzichte van de vorige ronde; de stand is ook te delen via WhatsApp. Een organisator kan het toernooi pas afronden als alle conflicten zijn opgelost.
+- Na afloop wordt een verborgen Glicko-2-rating bijgewerkt voor spelers met een account.
+- Deelnemers, rondes en stand zijn alleen zichtbaar voor ingelogde gebruikers.
+
+De toernooimodule vereist de migraties [`20261229_tournament_system.sql`](supabase/migrations/20261229_tournament_system.sql), [`20270101_swiss_time_control.sql`](supabase/migrations/20270101_swiss_time_control.sql), [`20270101_z_swiss_public_visibility.sql`](supabase/migrations/20270101_z_swiss_public_visibility.sql), [`20270101_zz_time_presets.sql`](supabase/migrations/20270101_zz_time_presets.sql), [`20270101_zzz_result_confirmation.sql`](supabase/migrations/20270101_zzz_result_confirmation.sql), [`20270101_zzzz_tournament_registration_statuses.sql`](supabase/migrations/20270101_zzzz_tournament_registration_statuses.sql), [`20270102_tournament_registration_and_event_edit.sql`](supabase/migrations/20270102_tournament_registration_and_event_edit.sql) en [`20270103_guard_started_tournament_tag.sql`](supabase/migrations/20270103_guard_started_tournament_tag.sql).
+
+## Weersverwachting
+
+- Het weer voor het Máximapark komt van Open-Meteo (KNMI-model), 15 dagen vooruit en 7 dagen terug.
+- De verwachting staat in de eigen tabel `weather_forecast_cache`. Pas als die ouder is dan 1 uur haalt de Edge Function `refresh-weather` haar opnieuw op.
+- De app berekent per speelmoment het weer voor de gekozen start- en eindtijd, ook al tijdens het aanmaken of wijzigen.
+- Vanaf windkracht 6 of windstoten van 50 km/u verschijnt een waarschuwing dat het te hard waait om in het park te schaken.
+- Vereist de migratie [`20270105_weather_forecast_cache.sql`](supabase/migrations/20270105_weather_forecast_cache.sql) en de uitgerolde functie (`supabase functions deploy refresh-weather`).
 
 ## Tech stack
 
@@ -98,6 +126,7 @@ Open daarna de URL die Vite toont (standaard `http://localhost:5173`).
 | --- | --- |
 | `npm run dev` | Start de ontwikkelserver |
 | `npm run build` | Typechecks en maakt een productiebuild |
+| `npm test` | Test de paring- en standengine |
 | `npm run lint` | Voert ESLint uit |
 | `npm run preview` | Toont lokaal de productiebuild |
 
@@ -107,8 +136,10 @@ Open daarna de URL die Vite toont (standaard `http://localhost:5173`).
 src/
 ├── components/       # UI-componenten
 ├── lib/              # Supabase-client en gedeelde hulpfuncties
+│   └── tournament/   # Paring, borden, tijdschatting en stand
 ├── App.tsx           # Applicatie-entry en algemene status
 └── main.tsx          # React/Vite-entrypoint
+tests/                # Tests van de toernooi-engine
 supabase/
 ├── schema.sql        # Tabellen, policies en database-triggers
 └── migrations/       # Databasewijzigingen en uitbreidingen

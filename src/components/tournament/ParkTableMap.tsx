@@ -20,19 +20,20 @@ interface BoardConfig {
   location: string
   isTemp: boolean
   transform: string
+  rotation: number
   size: 'sm' | 'md' | 'lg'
 }
 
 const BOARD_CONFIGS: Record<number, BoardConfig> = {
-  1: { id: 1, location: 'Linksonder bij de bank', isTemp: false, transform: 'translate(100, 390) rotate(12)', size: 'md' },
-  2: { id: 2, location: 'Linksboven naast de prullenbak', isTemp: false, transform: 'translate(290, 120) rotate(-18)', size: 'md' },
-  3: { id: 3, location: 'Midden-boven langs de boog', isTemp: false, transform: 'translate(390, 68) rotate(-5)', size: 'md' },
-  4: { id: 4, location: 'Rechtsboven langs de boog', isTemp: false, transform: 'translate(505, 76) rotate(12)', size: 'md' },
-  5: { id: 5, location: 'Rechts-midden langs de boog', isTemp: false, transform: 'translate(585, 165) rotate(8)', size: 'md' },
-  6: { id: 6, location: 'Rechtsonder aan het pad', isTemp: false, transform: 'translate(605, 290)', size: 'md' },
-  7: { id: 7, location: 'In het midden (perk)', isTemp: false, transform: 'translate(405, 240) rotate(-32)', size: 'lg' },
-  8: { id: 8, location: 'Links aan de bank', isTemp: true, transform: 'translate(118, 315) rotate(-63)', size: 'sm' },
-  9: { id: 9, location: 'Rechts aan de bank', isTemp: true, transform: 'translate(182, 205) rotate(-63)', size: 'sm' },
+  1: { id: 1, location: 'Linksonder bij de bank', isTemp: false, transform: 'translate(100, 390) rotate(12)', rotation: 12, size: 'md' },
+  2: { id: 2, location: 'Linksboven naast de prullenbak', isTemp: false, transform: 'translate(290, 120) rotate(-18)', rotation: -18, size: 'md' },
+  3: { id: 3, location: 'Midden-boven langs de boog', isTemp: false, transform: 'translate(390, 68) rotate(-5)', rotation: -5, size: 'md' },
+  4: { id: 4, location: 'Rechtsboven langs de boog', isTemp: false, transform: 'translate(505, 76) rotate(12)', rotation: 12, size: 'md' },
+  5: { id: 5, location: 'Rechts-midden langs de boog', isTemp: false, transform: 'translate(585, 165) rotate(8)', rotation: 8, size: 'md' },
+  6: { id: 6, location: 'Rechtsonder aan het pad', isTemp: false, transform: 'translate(605, 290)', rotation: 0, size: 'md' },
+  7: { id: 7, location: 'In het midden (perk)', isTemp: false, transform: 'translate(405, 240) rotate(-32)', rotation: -32, size: 'lg' },
+  8: { id: 8, location: 'Links aan de bank', isTemp: true, transform: 'translate(118, 315) rotate(-63)', rotation: -63, size: 'sm' },
+  9: { id: 9, location: 'Rechts aan de bank', isTemp: true, transform: 'translate(182, 205) rotate(-63)', rotation: -63, size: 'sm' },
 }
 
 const FIXED_BOARDS = [1, 2, 3, 4, 5, 6, 7]
@@ -86,7 +87,7 @@ export function ParkTableMap({
   const showTempToggles = canToggleTempBoards && Boolean(onToggleTempBoard)
 
   return (
-    <div className={`w-full rounded-2xl bg-[#14171f] border border-slate-800/90 p-3 sm:p-4 text-slate-50 ${className}`}>
+    <div className={`w-full text-slate-50 ${className}`}>
       <style>{`
         @keyframes parkPulseRing {
           0% { transform: scale(1); opacity: 0.75; }
@@ -148,6 +149,21 @@ export function ParkTableMap({
         .park-board.is-active .park-pulse-ring {
           opacity: 1;
           animation: parkPulseRing 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+        .park-board:focus-visible .board-frame {
+          stroke: #e9d5ff;
+          stroke-width: 4;
+        }
+        @media (max-width: 639px) {
+          .park-board .board-frame, .park-board .park-pulse-ring {
+            transform: scale(1.6);
+          }
+          .park-board .board-number {
+            transform: scale(2.7);
+          }
+          .park-landmark {
+            font-size: 24px;
+          }
         }
       `}</style>
 
@@ -248,7 +264,7 @@ export function ParkTableMap({
 
           <rect x="0" y="410" width="800" height="70" fill="#1a1f27" />
           <line x1="0" y1="410" x2="800" y2="410" stroke="#334155" strokeWidth="2" />
-          <text x="400" y="450" textAnchor="middle" fill="#64748b" fontFamily="Inter, sans-serif" fontSize="14" fontWeight="600" letterSpacing="2.5">
+          <text className="park-landmark" x="400" y="450" textAnchor="middle" fill="#94a3b8" fontFamily="Inter, sans-serif" fontSize="14" fontWeight="600" letterSpacing="2.5">
             WANDELPAD
           </text>
 
@@ -258,13 +274,13 @@ export function ParkTableMap({
             <line x1="-70" y1="0" x2="70" y2="0" stroke="#302720" strokeWidth="2" />
             <line x1="-70" y1="10" x2="70" y2="10" stroke="#302720" strokeWidth="2" />
           </g>
-          <text x="148" y="264" textAnchor="middle" fill="#cbd5e1" fontFamily="Inter, sans-serif" fontSize="10" fontWeight="600" letterSpacing="1" transform="rotate(-63 148 264)">
+          <text className="park-landmark" x="148" y="264" textAnchor="middle" fill="#cbd5e1" fontFamily="Inter, sans-serif" fontSize="10" fontWeight="600" letterSpacing="1" transform="rotate(-63 148 264)">
             BANK
           </text>
 
           <g>
             <circle cx="218" cy="150" r="11" fill="#475569" stroke="#94a3b8" strokeWidth="2" />
-            <text x="218" y="176" textAnchor="middle" fill="#64748b" fontFamily="Inter, sans-serif" fontSize="9" fontWeight="600">
+            <text className="park-landmark" x="218" y="184" textAnchor="middle" fill="#94a3b8" fontFamily="Inter, sans-serif" fontSize="9" fontWeight="600">
               BAK
             </text>
           </g>
@@ -274,7 +290,7 @@ export function ParkTableMap({
             <circle cx="-12" cy="-8" r="28" fill="#2c3e2b" opacity="0.8" />
             <circle cx="15" cy="10" r="26" fill="#32472f" opacity="0.75" />
             <circle cx="6" cy="-14" r="18" fill="#405032" opacity="0.6" />
-            <text y="4" textAnchor="middle" fill="#86a384" fontFamily="Inter, sans-serif" fontSize="10" fontWeight="600" letterSpacing="1">
+            <text className="park-landmark" y="6" textAnchor="middle" fill="#b6cfb4" fontFamily="Inter, sans-serif" fontSize="10" fontWeight="600" letterSpacing="1">
               BOOM
             </text>
           </g>
@@ -293,8 +309,19 @@ export function ParkTableMap({
               <g key={board.id} transform={board.transform}>
                 <g
                   onClick={() => handleSelect(board.id)}
+                  onKeyDown={onSelectTable ? (event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      handleSelect(board.id)
+                    }
+                  } : undefined}
+                  role={onSelectTable ? 'button' : undefined}
+                  tabIndex={onSelectTable ? 0 : undefined}
+                  aria-label={onSelectTable ? `Bord ${board.id}` : undefined}
+                  aria-pressed={onSelectTable ? isActive : undefined}
                   className={`park-board ${board.isTemp ? 'temp-board' : ''} ${isActive ? 'is-active' : ''} ${onSelectTable ? 'cursor-pointer' : ''}`}
                 >
+                  {onSelectTable && <circle r="48" fill="transparent" />}
                   <rect
                     className="park-pulse-ring"
                     x={-ring / 2}
@@ -323,17 +350,21 @@ export function ParkTableMap({
                     fill={`url(#${chessPatternId})`}
                     opacity={board.isTemp ? 0.85 : 1}
                   />
-                  <circle className="board-badge" cx="0" cy="0" r={badgeR} />
-                  <text
-                    className="board-label"
-                    y={board.size === 'sm' ? 4 : 4.5}
-                    textAnchor="middle"
-                    fontFamily="Inter, sans-serif"
-                    fontSize={board.size === 'sm' ? 12 : 13}
-                    fontWeight="700"
-                  >
-                    {board.id}
-                  </text>
+                  <g transform={`rotate(${-board.rotation})`}>
+                    <g className="board-number">
+                      <circle className="board-badge" cx="0" cy="0" r={badgeR} />
+                      <text
+                        className="board-label"
+                        y={board.size === 'sm' ? 4 : 4.5}
+                        textAnchor="middle"
+                        fontFamily="Inter, sans-serif"
+                        fontSize={board.size === 'sm' ? 12 : 13}
+                        fontWeight="700"
+                      >
+                        {board.id}
+                      </text>
+                    </g>
+                  </g>
                 </g>
               </g>
             )
@@ -375,7 +406,7 @@ export function ParkTableMap({
             </div>
           )}
 
-          <div className="rounded-2xl bg-[#1e293b] border border-slate-700/80 p-3.5 flex flex-col gap-2.5">
+          <div className="flex flex-col gap-2.5">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div
@@ -443,16 +474,14 @@ export function ParkTableMap({
         </div>
       )}
 
-      <div className="mt-3 pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-400">
-        <div className="inline-flex items-center gap-1.5">
-          <span className="w-3.5 h-3.5 rounded bg-[#1e293b] border-2 border-slate-500 inline-block" />
-          <span>Vast = stenen parkbord</span>
+      {(board8Enabled || board9Enabled) && (
+        <div className="mt-3 pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-400">
+          <div className="inline-flex items-center gap-1.5">
+            <span className="w-3.5 h-3.5 rounded bg-[#1c1917] border-2 border-dashed border-amber-500 inline-block" />
+            <span>Gestippeld = tijdelijk eigen bord</span>
+          </div>
         </div>
-        <div className="inline-flex items-center gap-1.5">
-          <span className="w-3.5 h-3.5 rounded bg-[#1c1917] border-2 border-dashed border-amber-500 inline-block" />
-          <span>Gestippeld = tijdelijk eigen bord</span>
-        </div>
-      </div>
+      )}
     </div>
   )
 }

@@ -2,6 +2,7 @@ import Header from '@components/Header'
 import Timeline from '@components/Timeline'
 import AccountModal from '@components/AccountModal'
 import AdminModal from '@components/AdminModal'
+import { useLiveTournamentRedirect } from '@components/tournament/useLiveTournamentRedirect'
 import { useEffect, useState } from 'react'
 import { isSupabaseConfigured, supabase } from '@/lib/supabase'
 
@@ -15,25 +16,13 @@ const pendingRegistrationKey = 'pending-event-registration'
 interface MomentRoute {
   eventId: string
   time: string
-}
-
-function parseEventDate(eventId: string): Date | null {
-  const isoMatch = /^(?:event-|maximapark-)(\d{4})-(\d{2})-(\d{2})(?:-(\d{2})(\d{2}))?$/i.exec(eventId)
-  if (isoMatch) {
-    const [, year, month, day, hour = '13', minute = '00'] = isoMatch
-    return new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute))
-  }
-
-  const compactMatch = /^maximapark-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})$/i.exec(eventId)
-  if (compactMatch) {
-    const [, year, month, day, hour, minute] = compactMatch
-    return new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute))
-  }
-
-  return null
+  isTournament?: boolean
 }
 
 function getMomentRoute(): MomentRoute | null {
+  const tournamentMatch = window.location.pathname.match(/^\/toernooi\/([a-z0-9_-]+)\/?$/i)
+  if (tournamentMatch) return { eventId: tournamentMatch[1], time: '13:00', isTournament: true }
+
   const match = window.location.pathname.match(/^\/(?:moment|evenement)\/([^/]+)\/?$/i)
   if (!match) return null
 
@@ -73,28 +62,6 @@ function getMomentRoute(): MomentRoute | null {
   return null
 }
 
-function formatMomentBreadcrumb(eventId: string, time: string): string {
-  const date = parseEventDate(eventId)
-  if (!date || Number.isNaN(date.getTime())) return 'Speelmoment'
-  const weekday = date.toLocaleDateString('nl-NL', { weekday: 'short' }).replace('.', '').toLowerCase()
-  const dateLabel = date.toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' })
-  return `${weekday} ${dateLabel} - ${time}`
-}
-
-function getPreviousSunday(): Date {
-  const today = new Date()
-  const previous = new Date(today.getFullYear(), today.getMonth(), today.getDate())
-  const daysSinceSunday = previous.getDay() === 0 ? 7 : previous.getDay()
-  previous.setDate(previous.getDate() - daysSinceSunday)
-  return previous
-}
-
-function getMomentDate(eventId: string): Date | null {
-  const parsed = parseEventDate(eventId)
-  if (!parsed) return null
-  return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate())
-}
-
 function App() {
   const [userId, setUserId] = useState<string | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
@@ -103,10 +70,8 @@ function App() {
   const [adminOpen, setAdminOpen] = useState(false)
   const [momentRoute, setMomentRoute] = useState<MomentRoute | null>(() => getMomentRoute())
   const selectedEventId = momentRoute?.eventId ?? null
-  const momentDate = selectedEventId ? getMomentDate(selectedEventId) : null
-  const previousSunday = getPreviousSunday()
-  const momentIsTooOld = momentDate !== null &&
-    momentDate.getTime() < new Date(previousSunday.getFullYear(), previousSunday.getMonth(), previousSunday.getDate()).getTime()
+  const isTournamentPage = momentRoute?.isTournament ?? false
+  useLiveTournamentRedirect(userId)
 
   useEffect(() => {
     const updateRoute = (): void => setMomentRoute(getMomentRoute())
@@ -191,43 +156,29 @@ function App() {
         onDeleteAccount={() => setAccountMode('delete')}
         onOpenAdmin={() => setAdminOpen(true)}
       />
-      <main className="container mx-auto flex-1 px-4 py-8">
-        {selectedEventId && (
+      <main className={`container mx-auto flex-1 ${isTournamentPage ? 'px-3 py-3 sm:px-4 sm:py-6' : 'px-4 py-8'}`}>
+        {selectedEventId && !isTournamentPage && (
           <nav aria-label="Breadcrumb" className="mx-auto mb-5 max-w-3xl text-sm text-zinc-400">
             <ol className="flex items-center gap-2">
               <li><a className="hover:text-zinc-100" href="/">Alle speelmomenten</a></li>
               <li aria-hidden="true">/</li>
-              <li className="text-zinc-200" aria-current="page">{formatMomentBreadcrumb(selectedEventId, momentRoute?.time ?? '13:00')}</li>
+              <li className="text-zinc-200" aria-current="page">Speelmoment</li>
             </ol>
           </nav>
         )}
-        {momentIsTooOld ? (
-          <section className="mx-auto max-w-3xl rounded-lg border border-zinc-800 bg-zinc-900 p-6 text-center">
-            <h1 className="text-xl font-bold text-white">Dit speelmoment is niet meer beschikbaar</h1>
-            <p className="mt-2 text-zinc-400">
-              Sorry, dit speelmoment is te lang geleden en de data is niet meer beschikbaar.
-            </p>
-            <a
-              href="/"
-              className="mt-5 inline-flex rounded-md bg-green-600 px-4 py-2 font-semibold text-white hover:bg-green-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500"
-            >
-              Naar de huidige speelmomenten
-            </a>
-          </section>
-        ) : (
-          <Timeline
+        <Timeline
             isAuthenticated={Boolean(userId)}
             userId={userId}
             profile={profile}
             isAdmin={isAdmin}
             selectedEventId={selectedEventId}
             selectedEventTime={momentRoute?.time ?? null}
+            tournamentView={isTournamentPage}
             onRequireAuth={(eventId) => void signInWithGoogle(eventId)}
             onOpenAccount={() => setAccountMode('edit')}
-          />
-        )}
+        />
       </main>
-      <footer className="border-t border-zinc-800 px-4 py-6 text-center text-sm text-zinc-400">
+      {!isTournamentPage && <footer className="border-t border-zinc-800 px-4 py-6 text-center text-sm text-zinc-400">
         <a
           href="https://github.com/daanheskes/schaken-maximapark"
           target="_blank"
@@ -236,7 +187,7 @@ function App() {
         >
           GitHub
         </a>
-      </footer>
+      </footer>}
       {!isSupabaseConfigured && (
         <div className="fixed bottom-4 left-4 rounded-md border border-amber-700 bg-amber-950 px-3 py-2 text-sm text-amber-200">
           Supabase is niet geconfigureerd.

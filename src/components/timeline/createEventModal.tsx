@@ -1,13 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Button } from '@ui/button'
 import { DatePickerField } from './DatePickerField'
-import { EVENT_TAGS, formatLeadTimeRequirement } from './timeWindow'
-import type { CreateEventInput, EventTag, EventVisibility } from './types'
+import { EVENT_TAGS, formatLeadTimeRequirement, formatTimeHM } from './timeWindow'
+import { formatWind, summarizeWeather } from './weather'
+import { getWeatherDescription } from './weatherFormat'
+import type { CreateEventInput, EventItem, EventTag, EventVisibility, ForecastHourly } from './types'
 
 interface CreateEventModalProps {
   isOpen: boolean
+  forecast: ForecastHourly | null
   isAdmin: boolean
   isSubmitting: boolean
+  event?: EventItem
+  error?: string | null
   onClose: () => void
   onSubmit: (input: CreateEventInput) => Promise<boolean>
 }
@@ -25,11 +30,9 @@ function toLocalIsoDate(date: Date): string {
   return `${y}-${m}-${d}`
 }
 
-function splitTime(value: string): { hour: string; minute: string } {
-  const [rawHour = '13', rawMinute = '00'] = value.split(':')
-  const hour = rawHour.padStart(2, '0')
-  const minute = MINUTE_OPTIONS.includes(rawMinute) ? rawMinute : '00'
-  return { hour, minute }
+function minutesForExistingTime(event: EventItem, hour: string): string[] {
+  const [originalHour, originalMinute] = formatTimeHM(event.startsAt).split(':')
+  return hour === originalHour ? [...new Set([...MINUTE_OPTIONS, originalMinute])].sort() : MINUTE_OPTIONS
 }
 
 function hasSlotsOnDate(now: Date, todayIso: string, date: string): boolean {
@@ -58,8 +61,11 @@ function getNextValidSlot(now: Date, todayIso: string, date: string): string {
 
 export function CreateEventModal({
   isOpen,
+  forecast,
   isAdmin,
   isSubmitting,
+  event,
+  error,
   onClose,
   onSubmit,
 }: CreateEventModalProps): React.JSX.Element | null {
@@ -82,7 +88,7 @@ export function CreateEventModal({
     [now, todayIso]
   )
 
-  const minDate = useMemo(() => {
+  const standardMinDate = useMemo(() => {
     const d = new Date(todayStart)
     if (!todayHasSlots) {
       d.setDate(d.getDate() + 1)
@@ -90,70 +96,100 @@ export function CreateEventModal({
     return d
   }, [todayStart, todayHasSlots])
 
-  const maxDate = useMemo(() => {
-    const d = new Date(minDate)
+  const standardMaxDate = useMemo(() => {
+    const d = new Date(standardMinDate)
     d.setDate(d.getDate() + MAX_ADVANCE_DAYS)
     return d
-  }, [minDate])
+  }, [standardMinDate])
+
+  const originalDate = event ? new Date(event.startsAt.getFullYear(), event.startsAt.getMonth(), event.startsAt.getDate()) : null
+  const minDate = originalDate && originalDate < todayStart ? originalDate : event ? todayStart : standardMinDate
+  const maxDate = originalDate && originalDate > standardMaxDate ? originalDate : standardMaxDate
 
   const minDateIso = useMemo(() => toLocalIsoDate(minDate), [minDate])
   const maxDateIso = useMemo(() => toLocalIsoDate(maxDate), [maxDate])
 
-  const [title, setTitle] = useState('')
+  const [title, setTitle] = useState(event?.title ?? '')
   const [titleError, setTitleError] = useState<string | null>(null)
-  const [date, setDate] = useState(minDateIso)
+  const [date, setDate] = useState(event ? toLocalIsoDate(event.startsAt) : minDateIso)
   const [dateError, setDateError] = useState<string | null>(null)
-  const [startTime, setStartTime] = useState('13:00')
+  const [startTime, setStartTime] = useState(event ? formatTimeHM(event.startsAt) : '13:00')
   const [timeError, setTimeError] = useState<string | null>(null)
-  const [durationHours, setDurationHours] = useState('2')
-  const [tag, setTag] = useState<EventTag>('Standaard')
-  const [visibility, setVisibility] = useState<EventVisibility>(isAdmin ? 'public' : 'private')
+  const [durationHours, setDurationHours] = useState(event ? String(event.durationMinutes / 60) : '2')
+  const [tag, setTag] = useState<EventTag>(event?.tag ?? 'Standaard')
+  const [visibility, setVisibility] = useState<EventVisibility>(event?.visibility ?? (isAdmin ? 'public' : 'private'))
 
   useEffect(() => {
-    if (date < minDateIso) {
+    if (!event && date < minDateIso) {
       setDate(minDateIso)
       setDateError(null)
       setStartTime(getNextValidSlot(now, todayIso, minDateIso))
       setTimeError(null)
     }
-  }, [date, minDateIso, now, todayIso])
+  }, [date, event, minDateIso, now, todayIso])
 
   const isToday = date === todayIso
   const nowMinutes = now.getHours() * 60 + now.getMinutes()
+  const originalDateIso = event ? toLocalIsoDate(event.startsAt) : null
+  const originalTime = event ? formatTimeHM(event.startsAt) : null
+  const originalTimeExpired = Boolean(event && originalTime && (
+    date < todayIso || (isToday && event.startsAt.getHours() * 60 + event.startsAt.getMinutes() <= nowMinutes)
+  ))
+  const keepingExpiredTime = Boolean(
+    event && date === originalDateIso && startTime === originalTime && originalTimeExpired
+  )
 
   const availableHours = useMemo(() => {
+    if (event) {
+      const originalHour = formatTimeHM(event.startsAt).split(':')[0]
+      const hours = [...new Set([...HOUR_OPTIONS, originalHour])].sort()
+      if (date < todayIso) return []
+      return isToday
+        ? hours.filter((hour) => minutesForExistingTime(event, hour)
+            .some((minute) => Number(hour) * 60 + Number(minute) > nowMinutes))
+        : hours
+    }
     if (!isToday) return HOUR_OPTIONS
     return HOUR_OPTIONS.filter((hour) =>
       MINUTE_OPTIONS.some((minute) => Number(hour) * 60 + Number(minute) > nowMinutes)
     )
-  }, [isToday, nowMinutes])
+  }, [date, event, isToday, nowMinutes, todayIso])
 
-  const { hour: startHour, minute: startMinute } = splitTime(startTime)
+  const [startHour, startMinute] = startTime.split(':')
 
   const hourOptions = useMemo(() => {
+    if (event) return availableHours
     if (availableHours.includes(startHour)) return availableHours
     return availableHours.length > 0 ? availableHours : HOUR_OPTIONS
-  }, [availableHours, startHour])
+  }, [availableHours, event, startHour])
+
+  const activeHour = keepingExpiredTime ? '' : hourOptions.includes(startHour) ? startHour : (hourOptions[0] ?? '')
 
   const availableMinutes = useMemo(() => {
+    if (event) {
+      if (!activeHour) return []
+      const minutes = minutesForExistingTime(event, activeHour)
+      return isToday
+        ? minutes.filter((minute) => Number(activeHour) * 60 + Number(minute) > nowMinutes)
+        : minutes
+    }
     if (!isToday) return MINUTE_OPTIONS
-    const activeHour = hourOptions.includes(startHour) ? startHour : hourOptions[0]
     if (!activeHour) return MINUTE_OPTIONS
     const filtered = MINUTE_OPTIONS.filter(
       (minute) => Number(activeHour) * 60 + Number(minute) > nowMinutes
     )
     return filtered.length > 0 ? filtered : MINUTE_OPTIONS
-  }, [hourOptions, isToday, nowMinutes, startHour])
+  }, [activeHour, event, isToday, nowMinutes])
 
-  const activeHour = hourOptions.includes(startHour) ? startHour : (hourOptions[0] ?? '13')
-  const activeMinute = availableMinutes.includes(startMinute)
+  const activeMinute = keepingExpiredTime ? '' : availableMinutes.includes(startMinute)
     ? startMinute
-    : (availableMinutes[0] ?? '00')
+    : (availableMinutes[0] ?? '')
 
   if (!isOpen) return null
 
   const validateTitle = (nextTitle: string): string | null => {
     const trimmed = nextTitle.trim()
+    if (event && trimmed === event.title) return null
     if (trimmed.length < MIN_TITLE_LENGTH) {
       return `De naam moet minimaal ${MIN_TITLE_LENGTH} tekens bevatten.`
     }
@@ -170,12 +206,17 @@ export function CreateEventModal({
     if (nextDate > maxDateIso) {
       return 'Je kunt maximaal 4 weken vooruit plannen.'
     }
+    if (event && nextDate < todayIso && nextDate !== originalDateIso) {
+      return 'De datum mag niet in het verleden liggen.'
+    }
     return null
   }
 
   const validateStartTime = (nextDate: string, nextTime: string): string | null => {
+    if (event && nextDate === originalDateIso && nextTime === originalTime) return null
+    if (nextDate < todayIso) return 'De datum mag niet in het verleden liggen.'
     if (nextDate !== todayIso) return null
-    const { hour, minute } = splitTime(nextTime)
+    const [hour, minute] = nextTime.split(':')
     const slotMinutes = Number(hour) * 60 + Number(minute)
     if (slotMinutes <= nowMinutes) {
       return 'De starttijd moet later zijn dan het huidige tijdstip.'
@@ -200,6 +241,10 @@ export function CreateEventModal({
       return
     }
 
+    if (event) {
+      setTimeError(null)
+      return
+    }
     const nextSlot = getNextValidSlot(now, todayIso, nextDate)
     setStartTime((current) => {
       const currentValid = validateStartTime(nextDate, current) === null
@@ -209,9 +254,10 @@ export function CreateEventModal({
   }
 
   const handleHourChange = (nextHour: string): void => {
+    const minutes = event ? minutesForExistingTime(event, nextHour) : MINUTE_OPTIONS
     const validMinutes = isToday
-      ? MINUTE_OPTIONS.filter((minute) => Number(nextHour) * 60 + Number(minute) > nowMinutes)
-      : MINUTE_OPTIONS
+      ? minutes.filter((minute) => Number(nextHour) * 60 + Number(minute) > nowMinutes)
+      : minutes
     const nextMinute = validMinutes.includes(activeMinute) ? activeMinute : (validMinutes[0] ?? '00')
     const nextTime = `${nextHour}:${nextMinute}`
     setStartTime(nextTime)
@@ -239,7 +285,11 @@ export function CreateEventModal({
       return
     }
 
-    const effectiveStartTime = `${activeHour}:${activeMinute}`
+    if (!keepingExpiredTime && (!activeHour || !activeMinute)) {
+      setTimeError('Kies een datum met een beschikbare starttijd.')
+      return
+    }
+    const effectiveStartTime = keepingExpiredTime && originalTime ? originalTime : `${activeHour}:${activeMinute}`
     const nextTimeError = validateStartTime(date, effectiveStartTime)
     if (nextTimeError) {
       setTimeError(nextTimeError)
@@ -247,7 +297,7 @@ export function CreateEventModal({
     }
 
     const ok = await onSubmit({
-      title: trimmedTitle.slice(0, MAX_TITLE_LENGTH),
+      title: trimmedTitle,
       date,
       startTime: effectiveStartTime,
       durationHours: Math.max(0.5, Number(durationHours) || 2),
@@ -264,13 +314,19 @@ export function CreateEventModal({
   }
 
   const trimmedLength = title.trim().length
-  const isTitleInvalid = trimmedLength < MIN_TITLE_LENGTH || trimmedLength > MAX_TITLE_LENGTH
+  const isTitleInvalid = Boolean(validateTitle(title))
+  const noAvailableTime = !keepingExpiredTime && (!activeHour || !activeMinute)
+  const tagLocked = Boolean(event?.tag === 'Toernooi' && (event.tournamentStatus === 'started' || event.tournamentStatus === 'finished'))
+  const selectedTime = keepingExpiredTime ? originalTime : activeHour && activeMinute ? `${activeHour}:${activeMinute}` : null
+  const weather = selectedTime
+    ? summarizeWeather(forecast, new Date(`${date}T${selectedTime}:00`), Math.max(0.5, Number(durationHours) || 2) * 60, now)
+    : null
 
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 p-4">
-      <div className="w-full max-w-lg rounded-xl border border-zinc-700 bg-zinc-950 p-6 text-white shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-labelledby="event-modal-title" className="max-h-[calc(100vh-2rem)] w-full max-w-lg overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-950 p-6 text-white shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-xl font-semibold">Nieuw speelmoment aanmaken</h2>
+          <h2 id="event-modal-title" className="text-xl font-semibold">{event ? 'Speelmoment wijzigen' : 'Nieuw speelmoment aanmaken'}</h2>
           <Button variant="ghost" type="button" onClick={onClose}>
             Sluiten
           </Button>
@@ -295,8 +351,8 @@ export function CreateEventModal({
             <input
               required
               type="text"
-              minLength={MIN_TITLE_LENGTH}
-              maxLength={MAX_TITLE_LENGTH}
+              minLength={event && title === event.title ? undefined : MIN_TITLE_LENGTH}
+              maxLength={Math.max(MAX_TITLE_LENGTH, event?.title.length ?? 0)}
               value={title}
               onChange={(e) => handleTitleChange(e.target.value)}
               onBlur={() => setTitleError(validateTitle(title))}
@@ -329,6 +385,7 @@ export function CreateEventModal({
                   onChange={(e) => handleHourChange(e.target.value)}
                   className="min-w-0 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2 py-2 text-white"
                 >
+                  {(keepingExpiredTime || noAvailableTime) && <option value="">–</option>}
                   {hourOptions.map((hour) => (
                     <option key={hour} value={hour}>
                       {hour}
@@ -341,9 +398,11 @@ export function CreateEventModal({
                 <select
                   aria-label="Startminuten"
                   value={activeMinute}
+                  disabled={!activeHour}
                   onChange={(e) => handleMinuteChange(e.target.value)}
                   className="min-w-0 w-full rounded-md border border-zinc-700 bg-zinc-900 px-2 py-2 text-white"
                 >
+                  {(keepingExpiredTime || noAvailableTime) && <option value="">–</option>}
                   {availableMinutes.map((minute) => (
                     <option key={minute} value={minute}>
                       {minute}
@@ -351,6 +410,10 @@ export function CreateEventModal({
                   ))}
                 </select>
               </div>
+              {keepingExpiredTime && (
+                <p className="text-xs text-zinc-500">Huidige starttijd {originalTime} blijft behouden totdat je een nieuwe tijd kiest.</p>
+              )}
+              {noAvailableTime && <p className="text-xs text-amber-300">Kies een datum met een beschikbare starttijd.</p>}
               {timeError && <span className="text-xs text-red-400">{timeError}</span>}
             </div>
 
@@ -360,8 +423,8 @@ export function CreateEventModal({
                 required
                 type="number"
                 min="0.5"
-                max="12"
-                step="0.5"
+                max={Math.max(12, (event?.durationMinutes ?? 0) / 60)}
+                step={event && event.durationMinutes % 30 !== 0 ? 'any' : '0.5'}
                 value={durationHours}
                 onChange={(e) => setDurationHours(e.target.value)}
                 className="min-w-0 w-full rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-white"
@@ -369,11 +432,38 @@ export function CreateEventModal({
             </label>
           </div>
 
+          {selectedTime && forecast && (
+            <div
+              className={`rounded-md border p-3 text-xs ${
+                weather?.tooWindy && !weather.isPast
+                  ? 'border-amber-500/60 bg-amber-950/50 text-amber-200'
+                  : 'border-zinc-800 bg-zinc-900/80 text-zinc-300'
+              }`}
+            >
+              {weather ? (
+                <>
+                  <span className="font-semibold">Weersverwachting:</span> {getWeatherDescription(weather.weatherCode)}
+                  {weather.temperature != null && ` · ${Math.round(weather.temperature)} °C`}
+                  {weather.apparentTemperature != null &&
+                    ` (voelt als ${Math.round(weather.apparentTemperature)} °C)`}
+                  {weather.tooWindy && !weather.isPast && (
+                    <p className="mt-1">
+                      <span className="font-semibold">Te veel wind om in het park te schaken.</span> {formatWind(weather)}.
+                    </p>
+                  )}
+                </>
+              ) : (
+                'Voor dit moment is nog geen weersverwachting beschikbaar (maximaal 15 dagen vooruit).'
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="grid gap-1 text-sm">
               <span className="text-zinc-300">Tag</span>
               <select
                 value={tag}
+                disabled={tagLocked}
                 onChange={(e) => setTag(e.target.value as EventTag)}
                 className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-white"
               >
@@ -383,6 +473,7 @@ export function CreateEventModal({
                   </option>
                 ))}
               </select>
+              {tagLocked && <span className="text-xs text-zinc-500">De tag kan na de start van een toernooi niet meer worden gewijzigd.</span>}
             </label>
 
             <div className="grid gap-1 text-sm">
@@ -413,7 +504,7 @@ export function CreateEventModal({
             {visibility === 'public' ? (
               <>
                 <span className="font-semibold">Openbaar:</span>{' '}
-                {isAdmin
+                {(event?.visibility === 'public' ? event.publishedByAdmin : isAdmin)
                   ? 'Omdat je beheerder bent, verschijnt dit speelmoment direct op de openbare tijdlijn voor iedereen.'
                   : `Dit speelmoment is bedoeld voor de openbare tijdlijn, maar wordt pas voor iedereen zichtbaar vanaf ${formatLeadTimeRequirement()}. Tot die tijd blijft het besloten voor jou.`}
               </>
@@ -425,16 +516,17 @@ export function CreateEventModal({
             )}
           </div>
 
+          {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={onClose}>
               Annuleren
             </Button>
             <Button
               type="submit"
-              disabled={isSubmitting || Boolean(dateError) || isTitleInvalid}
+              disabled={isSubmitting || Boolean(dateError) || isTitleInvalid || noAvailableTime}
               className="bg-green-600 hover:bg-green-700 text-white"
             >
-              {isSubmitting ? 'Opslaan...' : 'Evenement aanmaken'}
+              {isSubmitting ? 'Opslaan...' : event ? 'Wijzigingen opslaan' : 'Evenement aanmaken'}
             </Button>
           </div>
         </form>
