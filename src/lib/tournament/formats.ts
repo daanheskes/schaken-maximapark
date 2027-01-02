@@ -8,7 +8,7 @@ export const FORMAT_INFO: Record<TournamentFormat, { label: string; description:
   round_robin: { label: 'Halve competitie', description: 'Iedereen 1× tegen elkaar' },
   double_round_robin: {
     label: 'Hele competitie',
-    description: 'Iedereen 2× tegen elkaar, direct wit en zwart',
+    description: 'Iedereen 2× tegen elkaar, verdeeld over twee halve competities',
   },
   swiss: { label: 'Zwitsers', description: 'Vaste rondes op basis van stand' },
 }

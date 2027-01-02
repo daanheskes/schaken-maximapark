@@ -36,15 +36,31 @@ test('round robin: everyone meets once, colours differ at most 1, BYE rotates', 
   }
 })
 
-test('double round robin: two consecutive games with swapped colours', () => {
+test('double round robin: two separate half competitions with swapped colours', () => {
   for (let n = 2; n <= 13; n++) {
-    const games = doubleRoundRobinEngine.createSchedule(players(n))
+    const ids = players(n)
+    const games = doubleRoundRobinEngine.createSchedule(ids)
+    const halfRounds = roundRobinEngine.roundCount(n)
+    const secondHalf = games.filter((g) => g.round > halfRounds)
+    const firstHalf = games.filter((g) => g.round <= halfRounds)
+
     assertComplete(games, n, 2)
     for (const value of colorBalance(games).values()) assert.equal(value, 0)
-    games.forEach((g, i) => {
-      if (g.matchIndex !== 2) return
-      assert.deepEqual([g.round, g.whiteId, g.blackId], [games[i - 1].round, games[i - 1].blackId, games[i - 1].whiteId])
-    })
+    assert.equal(firstHalf.length + secondHalf.length, games.length)
+    for (const first of firstHalf) {
+      if (first.blackId === null) continue
+      const returnGame = secondHalf.find((g) =>
+        g.blackId !== null &&
+        g.round === first.round + halfRounds &&
+        g.whiteId === first.blackId &&
+        g.blackId === first.whiteId
+      )
+      assert.ok(returnGame, `missing return game for ${key(first)} in round ${first.round + halfRounds}`)
+    }
+    for (const round of new Set(games.map((g) => g.round))) {
+      const seats = games.filter((g) => g.round === round).flatMap((g) => [g.whiteId, g.blackId])
+      assert.deepEqual(seats.filter(Boolean).sort(), n % 2 === 0 ? [...ids].sort() : [...ids, null].filter(Boolean).sort())
+    }
   }
 })
 

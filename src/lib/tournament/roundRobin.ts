@@ -106,13 +106,58 @@ function rescheduleSingle(playerIds: string[], lockedGames: PairedGame[], locked
   return games
 }
 
-/** Every pairing becomes two games back to back with swapped colours. */
-const withReturnGames = (games: PairedGame[]): PairedGame[] =>
-  games.flatMap((game): PairedGame[] =>
-    game.blackId === null
-      ? [game]
-      : [game, { ...game, matchIndex: 2, whiteId: game.blackId, blackId: game.whiteId }]
-  )
+/** Spreads the return round-robin across a second half, with swapped colours. */
+function separatedDoubleRoundRobin(playerIds: string[], games: PairedGame[]): PairedGame[] {
+  const halfRounds = roundRobinRounds(playerIds.length)
+  return [
+    ...games,
+    ...games.map((game): PairedGame => ({
+      ...game,
+      round: game.round + halfRounds,
+      matchIndex: 1,
+      whiteId: game.blackId === null ? game.whiteId : game.blackId,
+      blackId: game.blackId === null ? null : game.whiteId,
+    })),
+  ]
+}
+
+function rescheduleDouble(playerIds: string[], lockedGames: PairedGame[], lockedRound: number): PairedGame[] {
+  const counts = new Map<string, number>()
+  const lockedPairings = new Map<string, PairedGame>()
+  for (const game of lockedGames) {
+    if (game.blackId === null) continue
+    const key = pairKey(game.whiteId, game.blackId)
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+    lockedPairings.set(key, game)
+  }
+
+  const open: Pair[] = []
+  playerIds.forEach((a, i) => {
+    for (const b of playerIds.slice(i + 1)) {
+      const key = pairKey(a, b)
+      const count = counts.get(key) ?? 0
+      if (count >= 2) continue
+      if (count === 1) {
+        const locked = lockedPairings.get(key) as PairedGame
+        open.push(locked.whiteId === a ? [b, a] : [a, b])
+      } else {
+        open.push([a, b])
+        open.push([b, a])
+      }
+    }
+  })
+
+  const games: PairedGame[] = []
+  packRounds(open).forEach((pairs, index) => {
+    const round = lockedRound + index + 1
+    for (const [a, b] of pairs) games.push({ round, matchIndex: 1, whiteId: a, blackId: b })
+    const busy = new Set(pairs.flat())
+    for (const id of playerIds) {
+      if (!busy.has(id)) games.push({ round, matchIndex: 1, whiteId: id, blackId: null })
+    }
+  })
+  return games
+}
 
 export const roundRobinEngine: PairingEngine = {
   format: 'round_robin',
@@ -130,9 +175,13 @@ export const roundRobinEngine: PairingEngine = {
 export const doubleRoundRobinEngine: PairingEngine = {
   format: 'double_round_robin',
   implemented: true,
-  gamesPerPairing: 2,
-  roundCount: roundRobinRounds,
-  createSchedule: (playerIds) => withReturnGames(circlePairings(playerIds)),
-  rescheduleAfter: (playerIds, lockedGames, lockedRound) =>
-    withReturnGames(rescheduleSingle(playerIds, lockedGames, lockedRound)),
+  gamesPerPairing: 1,
+  roundCount: (playerCount) => roundRobinRounds(playerCount) * 2,
+  createSchedule: (playerIds) =>
+    separatedDoubleRoundRobin(playerIds, circlePairings(playerIds)),
+  rescheduleAfter: (playerIds, lockedGames, lockedRound) => {
+    const games = rescheduleDouble(playerIds, lockedGames, lockedRound)
+    balanceColors(games, lockedGames)
+    return games
+  },
 }

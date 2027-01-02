@@ -24,7 +24,7 @@ export interface ResultGame extends PairedGame {
 export interface PairingEngine {
   format: TournamentFormat
   implemented: boolean
-  /** Games between the same two players that are played back to back. */
+  /** Number of games played in each round pairing. */
   gamesPerPairing: 1 | 2
   roundCount(playerCount: number): number
   createSchedule(playerIds: string[]): PairedGame[]
